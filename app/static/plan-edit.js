@@ -2,12 +2,12 @@
 import { at, curves, dist, draftKey, dropDraft, node, path, readDraft, roll } from './plan-lib.js';
 
 const $ = q => document.querySelector(q), form = $('#plan-form'), svg = $('.stage svg'), layer = svg.querySelector('.ink');
-const el = form.elements, H = +svg.dataset.height, W = +svg.dataset.w, TEE = JSON.parse(svg.dataset.tee), HOLE = JSON.parse(svg.dataset.hole), KEY = draftKey(svg);
+const el = form.elements, H = +svg.dataset.height, W = +svg.dataset.w, FIRST = JSON.parse(svg.dataset.first), HOLE = JSON.parse(svg.dataset.hole), KEY = draftKey(svg);
 const FIELDS = ['name', 'text', 'ablegen', 'richtung', 'baelle', 'quelle'], COLORS = [...document.querySelectorAll('[name=r_farbe]')].map(r => r.value);
 const INKS = { r: '#C8201A', b: '#1553C0', s: '#16201B' };
 
 let S = { runs: JSON.parse(el.runs.value), drawing: JSON.parse(el.drawing.value) };
-let cur = 0, point = -1, mode = 'e', fresh = [], sketch = null, zoom = 1, mx = 500, my = H / 2, px = 1, stop = null;
+let cur = 0, point = -1, mode = 'e', fresh = [], hover = null, sketch = null, zoom = 1, mx = 500, my = H / 2, px = 1, stop = null;
 let past = [], future = [], lastKey = '', lastAt = 0, timer = null;
 const run = () => S.runs[cur], clamp = (v, a, b) => Math.min(Math.max(v, a), b), round = v => Math.round(v * 10) / 10;
 
@@ -25,12 +25,17 @@ function step(from, to) {
 }
 function changed() {
   el.runs.value = JSON.stringify(S.runs); el.drawing.value = JSON.stringify(S.drawing);
-  $('.state').textContent = 'Noch nicht gespeichert';
+  dirty();
   clearTimeout(timer); timer = setTimeout(keep, 400);
+}
+function dirty() {                                  // ein neues Bild passt nur zum gespeicherten Stand
+  $('.state').textContent = 'Noch nicht gespeichert';
+  $('.when-dirty').hidden = false;
+  document.querySelectorAll('#background button').forEach(b => { b.disabled = true; });
 }
 function keep(sent = false) {
   clearTimeout(timer);
-  try { localStorage.setItem(KEY, JSON.stringify({ ...S, notes: el.notes.value, version: +el.version.value, at: Date.now(), sent })); } catch { /* Speicher voll oder gesperrt */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ ...S, notes: el.notes.value, name: el.lane_name.value, bg: svg.dataset.bg, version: +el.version.value, at: Date.now(), sent })); } catch { /* Speicher voll oder gesperrt */ }
 }
 
 /* ---------- Zeichenfläche ---------- */
@@ -50,17 +55,19 @@ function draw() {
   const w = W * Math.max(1 / zoom, .4), out = [];
   const line = (d, color, width, cls = '') => node('g', { class: cls }, node('path', { class: 'halo', d, 'stroke-width': width * 1.8 }), node('path', { class: 'line', d, stroke: color, 'stroke-width': width }));
   for (const e of sketch ? [...S.drawing, sketch] : S.drawing)
-    out.push(e.t === 'p' ? node('circle', { cx: e.p[0][0], cy: e.p[0][1], r: 24, fill: INKS[e.c] }) : node('path', { class: 'sketch', d: 'M' + e.p.map(q => q.join(' ')).join('L'), stroke: INKS[e.c], 'stroke-width': 14 }));
+    out.push(e.t === 'p' ? node('circle', { cx: e.p[0][0], cy: e.p[0][1], r: 24, fill: INKS[e.c] }) : node('path', { class: 'sketch', d: 'M' + e.p.map(q => q.join(' ')).join('L'), stroke: INKS[e.c], 'stroke-width': W }));
   S.runs.forEach((r, i) => { if (i !== cur) out.push(line(path(r.p), r.farbe, w * .8, 'run dim')); });
   const r = run();
   if (r && mode === 'n') {
     out.push(line(path(r.p), r.farbe, w * .8, 'run dim'));
-    if (fresh.length > 1) out.push(line(path(fresh), r.farbe, w, 'run'));
+    const way = hover && fresh.length ? [...fresh, [...hover, 1]] : fresh;
+    if (way.length > 1) out.push(line(path(way), r.farbe, w, 'run'));
     fresh.forEach(q => out.push(node('circle', { class: 'knob', cx: q[0], cy: q[1], r: 7 * px, fill: r.farbe, stroke: '#fff', 'stroke-width': 2 * px })));
   } else if (r) {
     out.push(line(path(r.p), r.farbe, w, 'run now'));
     if (mode === 'e') {
-      const mids = curves(r.p).map(c => at(c, .5));
+      const parts = curves(r.p), mids = parts.map(c => at(c, .5)), f = q => q[0] + ' ' + q[1];
+      parts.forEach((c, i) => out.push(node('path', { class: 'hit track', 'data-track': i, d: `M${f(c[0])}C${c.slice(1).map(f).join(' ')}`, 'stroke-width': 24 * px })));
       mids.forEach((q, i) => out.push(node('circle', { class: 'knob', cx: q[0], cy: q[1], r: 4.5 * px, fill: '#fff', stroke: r.farbe, 'stroke-width': 1.5 * px }), node('circle', { class: 'hit', 'data-mid': i, cx: q[0], cy: q[1], r: 13 * px })));
       r.p.forEach((q, i) => {
         if (i === point) out.push(node('circle', { class: 'chosen', cx: q[0], cy: q[1], r: 13 * px }));
@@ -83,21 +90,22 @@ function buttons() {
   const r = run(), inner = r && point > 0 && point < r.p.length - 1;
   $('[data-do=undo]').disabled = !past.length; $('[data-do=redo]').disabled = !future.length;
   $('[data-do=out]').disabled = $('[data-do=whole]').disabled = zoom === 1; $('[data-do=in]').disabled = zoom >= 10;
-  $('.points').hidden = mode !== 'e' || !r; $('.sketching').hidden = mode !== 's'; $('[data-do=empty]').disabled = !S.drawing.length;
+  document.querySelectorAll('[data-for]').forEach(n => { n.hidden = n.dataset.for !== mode || (!r && mode === 'e'); }); $('#one-point').hidden = point < 0;
+  $('[data-do=back]').disabled = !fresh.length; $('[data-do=roll]').disabled = !r || mode === 'n'; $('[data-do=sketch]').disabled = $('[data-do=add]').disabled = mode === 'n' || mode === 's';
+  $('[data-do=forth]').disabled = cur < 1; $('[data-do=behind]').disabled = cur >= S.runs.length - 1; $('[data-do=empty]').disabled = !S.drawing.length;
   $('.where').textContent = r ? (point < 0 ? `${r.p.length} Punkte` : `Punkt ${point + 1} von ${r.p.length}`) : '';
   $('[data-do=remove]').disabled = !inner;
   document.querySelectorAll('[name=corner]').forEach(q => { q.disabled = !inner; q.checked = !!inner && !!r.p[point][2] === (q.value === '1'); });
-  document.querySelectorAll('[name=mode]').forEach(q => { q.checked = q.value === mode; q.disabled = !r && q.value !== 's'; });
-  $('.help').textContent = !r && mode !== 's' ? 'Lege unten den ersten Lauf an.' : {
-    e: 'Zieh die Punkte an ihren Platz. Die kleinen Kreise dazwischen fügen Punkte ein. Bogen: rund durchlaufen. Bande: abprallen.',
-    n: 'Tippe der Reihe nach: Abschlag, jede Bande, Loch. ' + (HOLE ? 'Am Loch ist die Linie fertig.' : 'Zum Abschluss „Linie bearbeiten“ wählen.'),
-    s: 'Zeichne Hindernisse frei mit Finger oder Maus.' }[mode];
+  $('.help').textContent = !r && mode !== 's' ? 'Lege mit „Neuer Lauf“ den ersten Lauf an. Seine Linie ziehst du dann zurecht.' : {
+    e: point < 0 ? 'Punkte ziehen, auf die Linie tippen setzt einen neuen Punkt.' : 'Bogen: Der Ball läuft rund durch den Punkt. Bande: Er prallt dort ab.',
+    n: 'Tippe der Reihe nach: Abschlag, jede Bande, Loch. ' + (HOLE ? 'Am Loch ist die Linie fertig.' : 'Zum Schluss „Fertig“.'),
+    s: 'Zeichne frei mit Finger oder Maus, zum Beispiel Hindernisse auf einem Foto.' }[mode] ?? '';
 }
 function panel() {
   const r = run();
   $('#run-list').replaceChildren(...S.runs.map((q, i) => {
     const label = document.createElement('label'), input = Object.assign(document.createElement('input'), { type: 'radio', name: 'run', value: i, checked: i === cur }), span = document.createElement('span');
-    span.append(node('svg', { class: 'dot', viewBox: '0 0 10 10', 'aria-hidden': 'true' }, node('circle', { cx: 5, cy: 5, r: 5, fill: q.farbe })), q.name || 'Ohne Namen'); label.append(input, span);
+    span.append(node('svg', { class: 'dot line-dot', viewBox: '0 0 26 10', 'aria-hidden': 'true' }, node('rect', { width: 26, height: 10, rx: 5, fill: q.farbe })), q.name || 'Ohne Namen'); label.append(input, span);
     return label;
   }));
   $('.panel').hidden = !r;
@@ -110,12 +118,12 @@ function panel() {
 function refresh() { panel(); draw(); buttons(); }
 function setMode(m) {
   if (mode === 'n' && fresh.length > 1) { commit(); run().p = fresh; changed(); }
-  fresh = []; mode = m; point = -1; stop?.(); draw(); buttons();
+  fresh = []; hover = null; mode = m; point = -1; stop?.(); draw(); buttons();
 }
 function insert(i, q) {
   const c = curves(run().p)[i];
   let best = at(c, .5);
-  if (q) for (let t = .02; t < 1; t += .02) { const o = at(c, t); if (dist(o, q) < dist(best, q)) best = o; }
+  if (q) for (let t = .004; t < 1; t += .004) { const o = at(c, t); if (dist(o, q) < dist(best, q)) best = o; }
   commit(); run().p.splice(i + 1, 0, [...best.map(round), 0]); point = i + 1; changed();
 }
 function removePoint() {
@@ -138,9 +146,12 @@ svg.addEventListener('pointerdown', e => {
   drag = { kind: 'area', x: e.clientX, y: e.clientY, mx, my, moved: false, touch: e.pointerType !== 'mouse' };
   if (mode === 's') { sketch = { t: 'f', c: 's', p: [place(q).map(Math.round)] }; drag.kind = 'sketch'; }
   else if (mode === 'e' && t.point !== undefined) { point = +t.point; const p = run().p[point]; Object.assign(drag, { kind: 'point', dx: p[0] - q[0], dy: p[1] - q[1] }); draw(); buttons(); }
+  else if (mode === 'e' && t.track !== undefined && drag.touch) drag.track = [+t.track, q];     // Finger: Tippen setzt einen Punkt, Wischen verschiebt
+  else if (mode === 'e' && t.track !== undefined) { insert(+t.track, q); const p = run().p[point]; Object.assign(drag, { kind: 'point', dx: p[0] - q[0], dy: p[1] - q[1], added: true }); draw(); buttons(); }
   else if (mode === 'e' && t.mid !== undefined) { insert(+t.mid); const p = run().p[point]; Object.assign(drag, { kind: 'point', dx: p[0] - q[0], dy: p[1] - q[1], added: true }); draw(); buttons(); }
 });
 svg.addEventListener('pointermove', e => {
+  if (mode === 'n' && !fingers.size && e.pointerType === 'mouse') { hover = place(where(e), fresh.length > 0); draw(); return; }
   if (!fingers.has(e.pointerId) || !drag) return;
   fingers.set(e.pointerId, [e.clientX, e.clientY]);
   if (drag.kind === 'pinch') {
@@ -169,16 +180,18 @@ function release(e) {
       const q = place(where(e), fresh.length > 0);
       if (!fresh.length || dist(fresh.at(-1), q) > 3) fresh.push([...q, 1]);
       if (fresh.length > 1 && HOLE && dist(q, HOLE) < .1) return setMode('e');
-    } else point = -1;
+    } else if (d.track) insert(...d.track);
+    else point = -1;
   }
   draw(); buttons();
 }
 svg.addEventListener('pointerup', release);
 svg.addEventListener('pointercancel', release);
+svg.addEventListener('pointerleave', () => { if (hover) { hover = null; draw(); } });
 svg.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomTo(zoom * Math.exp(-e.deltaY * .004), where(e)); } }, { passive: false });
 svg.addEventListener('keydown', e => {
   const p = mode === 'e' && run()?.p[point], move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-  if (e.key === 'Escape') { fresh = []; point = -1; } 
+  if (e.key === 'Escape') { if (mode === 'n') return actions.cancel(); point = -1; }
   else if (p && move) { commit('move' + cur + point); const n = place([p[0] + move[0] * (e.shiftKey ? 10 : 1), p[1] + move[1] * (e.shiftKey ? 10 : 1)]); p[0] = n[0]; p[1] = n[1]; changed(); }
   else if (p && (e.key === 'Delete' || e.key === 'Backspace')) removePoint();
   else return;
@@ -191,16 +204,20 @@ document.addEventListener('keydown', e => {
 });
 
 /* ---------- Bedienung ---------- */
+const free = () => COLORS.find(c => !S.runs.some(r => r.farbe === c)) || COLORS[0];
+const swap = d => { commit(); [S.runs[cur], S.runs[cur + d]] = [S.runs[cur + d], S.runs[cur]]; cur += d; changed(); refresh(); };
 const actions = {
   undo: () => step(past, future), redo: () => step(future, past),
   in: () => zoomTo(zoom * 1.6), out: () => zoomTo(zoom / 1.6), whole: () => zoomTo(1),
   prev: () => { const n = run().p.length; point = (Math.max(point, 0) + n - 1) % n; draw(); buttons(); }, next: () => { point = (point + 1) % run().p.length; draw(); buttons(); },
   remove: removePoint,
+  fresh: () => setMode('n'), sketch: () => setMode('s'), done: () => setMode('e'), cancel: () => { fresh = []; setMode('e'); }, back: () => { fresh.pop(); draw(); buttons(); },
+  copy: () => { commit(); S.runs.splice(cur + 1, 0, { ...structuredClone(run()), name: (run().name + ' (Kopie)').slice(0, 80), farbe: free() }); cur++; point = -1; changed(); refresh(); },
+  forth: () => swap(-1), behind: () => swap(1),
   empty: () => { commit(); S.drawing = []; changed(); draw(); buttons(); },
   add: () => {
     commit();
-    const used = S.runs.map(r => r.farbe);
-    S.runs.push({ name: 'Lauf ' + (S.runs.length + 1), farbe: COLORS.find(c => !used.includes(c)) || COLORS[0], zeigen: true, text: '', ablegen: '', abl: [], richtung: '', baelle: '', mehr: [], quelle: '', dauer: 5, p: [[...TEE, 1], [...(HOLE || [500, round(H * .2)]), 1]] });
+    S.runs.push({ name: 'Lauf ' + (S.runs.length + 1), farbe: free(), zeigen: true, text: '', ablegen: '', abl: [], richtung: '', baelle: '', mehr: [], quelle: '', dauer: 5, p: structuredClone(FIRST) });
     cur = S.runs.length - 1; fresh = []; mode = 'e'; point = -1; changed(); refresh();
   },
   drop: () => { commit(); S.runs.splice(cur, 1); cur = Math.max(0, cur - 1); fresh = []; if (mode === 'n') mode = 'e'; point = -1; changed(); refresh(); },
@@ -214,15 +231,14 @@ const actions = {
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) actions[b.dataset.do]?.(e); });
 form.addEventListener('change', e => {
   const { name, value } = e.target;
-  if (name === 'mode') setMode(value);
-  else if (name === 'run') { if (mode === 'n') setMode('e'); stop?.(); cur = +value; point = -1; refresh(); $(`[name=run][value="${cur}"]`).focus(); }
+  if (name === 'run') { if (mode === 'n') setMode('e'); stop?.(); cur = +value; point = -1; refresh(); $(`[name=run][value="${cur}"]`).focus(); }
   else if (name === 'corner') { commit(); run().p[point][2] = +value; changed(); draw(); buttons(); }
   else if (name === 'r_farbe') { commit(); run().farbe = value; changed(); refresh(); }
   else if (name === 'r_zeigen') { commit(); run().zeigen = e.target.checked; changed(); buttons(); }
 });
 form.addEventListener('input', e => {
   const key = e.target.name.replace(/^r_/, ''), r = run();
-  if (e.target.name === 'notes') return changed();
+  if (['notes', 'lane_name'].includes(e.target.name)) return changed();
   if (!r || !e.target.name.startsWith('r_') || ['farbe', 'zeigen'].includes(key)) return;
   if (key === 'dauer') { const v = parseFloat(e.target.value); if (!(v >= .5 && v <= 60)) return; commit('f' + key + cur); r.dauer = v; }
   else {
@@ -249,11 +265,11 @@ addEventListener('resize', draw);
 
 /* ---------- Start ---------- */
 const draft = readDraft(KEY);
-if ('dirty' in form.dataset) { $('.state').textContent = 'Noch nicht gespeichert'; keep(); }
-else if (draft && JSON.stringify([draft.runs, draft.drawing, draft.notes]) !== JSON.stringify([S.runs, S.drawing, el.notes.value])) {
+if ('dirty' in form.dataset) { dirty(); keep(); }
+else if (draft && draft.bg === svg.dataset.bg && JSON.stringify([draft.runs, draft.drawing, draft.notes, draft.name]) !== JSON.stringify([S.runs, S.drawing, el.notes.value, el.lane_name.value])) {
   const box = $('.draft'); box.hidden = false;
   box.querySelector('span').textContent = `Vom ${new Date(draft.at).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })} liegt auf diesem Gerät ein Entwurf, der nicht gespeichert wurde.` + (draft.version < +el.version.value ? ' Seitdem hat jemand die Bahn geändert.' : '');
-  actions.load = () => { commit(); S = { runs: draft.runs, drawing: draft.drawing }; el.notes.value = draft.notes; cur = 0; box.hidden = true; changed(); refresh(); };
+  actions.load = () => { commit(); S = { runs: draft.runs, drawing: draft.drawing }; el.notes.value = draft.notes; el.lane_name.value = draft.name; cur = 0; box.hidden = true; changed(); refresh(); };
   actions.discard = () => { dropDraft(KEY); box.hidden = true; };
 }
 svg.style.aspectRatio = `1000 / ${H}`;

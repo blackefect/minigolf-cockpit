@@ -3,11 +3,9 @@
 {% block content %}<form method="post" class="stack"><section class="card"><div class="form">
   {{ ui.field('name', 'Name', f.name if f else c.name, required=true, maxlength=80, placeholder='Zum Beispiel Godesberg') }}
   {{ ui.field('place', 'Ort', f.place if f else c.place, maxlength=80) }}
-  {{ ui.select('system', 'Art', SYSTEMS.items(), f.system if f else c.system) }}
+  {{ ui.select('system', 'Art', SYSTEMS.items(), f.system if f else c.system, hint='Bei Beton bekommt jede Bahn gleich ihre Grafik nach der Norm. Bei Cobigolf wählst du sie je Bahn aus.') }}
   {{ ui.field('count', 'Zahl der Bahnen', f.count if f else (lanes|length or 18), type='number', required=true, min=1, max=MAX_LANES) }}
   {% if cid %}{{ ui.field('notes', 'Notizen zur Anlage', f.notes if f else c.notes, rows=3, maxlength=4000) }}{{ ui.field('source', 'Quellen und Copyright', f.source if f else c.source, rows=2, maxlength=4000, hint='Steht klein am Ende der Seite und im PDF') }}{% endif %}</div></section>
 {% if lanes %}<section class="card"><h2>Namen der Bahnen</h2><p class="muted">Freiwillig. Ohne Namen steht dort nur die Nummer.</p><div class="names">{% for b in lanes %}{{ ui.field('lane_%d'|format(b.nr), 'Bahn %d'|format(b.nr), f.get('lane_%d'|format(b.nr), '') if f else b.name, required=none, maxlength=60) }}{% endfor %}</div></section>{% endif %}
 <div class="row">{{ ui.button('Anlage speichern' if cid else 'Anlage anlegen') }}{{ ui.link('Abbrechen', url_for('.course', cid=cid) if cid else url_for('.index')) }}{% if cid %}{{ ui.link('Lageplan bearbeiten', url_for('.course_map', cid=cid)) }}{% endif %}</div></form>
-{% if not cid %}<section class="card"><h2>Fertige Anlage übernehmen</h2><p>Cobigolf Essen-Vogelheim mit Lageplan, allen 18 Bahnen, Läufen und Bällen.</p>
-<form method="post" enctype="multipart/form-data" class="form" action="{{ url_for('.vogelheim') }}">{{ ui.field('file', 'Stand aus dem bisherigen Pistenplan', type='file', accept='.html,.htm,.json', hint='Die dort über „Mehr“ gespeicherte HTML-Datei. Ohne Datei kommt der mitgelieferte Stand.') }}<div>{{ ui.button('Vogelheim übernehmen', '') }}</div></form></section>{% endif %}
 {% if cid and can('pistenplaene', 'loeschen') %}{{ ui.confirm('Anlage löschen', 'Alle Bahnen mit ihren Fotos, Läufen, Hinweisen und Fassungen werden endgültig gelöscht.', url_for('.course_delete', cid=cid), 'Endgültig löschen') }}{% endif %}{% endblock %}

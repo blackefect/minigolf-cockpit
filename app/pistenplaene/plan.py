@@ -10,7 +10,6 @@ Dieselben Kurven rechnet static/plan-lib.js im Browser.
 import io
 import json
 import math
-import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -22,13 +21,10 @@ COLORS = {"#1C9412": "Grün", "#007FD0": "Blau", "#D8000F": "Rot", "#D6006E": "P
 INKS = {"r": "#C8201A", "b": "#1553C0", "s": "#16201B"}
 TEXTS = ("text", "ablegen", "richtung", "baelle", "quelle")
 MAX_PIXELS = 60_000_000
-SHAPE = {"height": 2000, "tee": [500, 1770], "hole": [500, 480], "ring": False}
+SHAPE = {"name": "Einfache Bahnform", "height": 2000, "tee": [500, 1770], "hole": [500, 480], "way": [], "ring": False}
 
-VOGELHEIM = json.loads((Path(__file__).parent / "vogelheim.json").read_text(encoding="utf-8"))
-MAP_SCALE = 1325 / 350.57       # Lageplan Vogelheim: Bildpunkte je Millimeter im Modell
-MAP_MARKS = """<g transform="translate(222 1570)"><g transform="translate(140 66) rotate(21.5)"><path d="M0 -58L20 40L0 28Z" fill="#001738"/>\
-<path d="M0 -58L-20 40L0 28Z" fill="#FFFFFF" stroke="#001738" stroke-width="2"/></g><path d="M31.4 190H248.6" stroke="#001738" stroke-width="12"/>\
-<path d="M75 190H118.3M161.7 190H205.2" stroke="#FFFFFF" stroke-width="7"/></g>"""      # Nordpfeil und Maßstab
+# Mitgelieferte Bahngrafiken: Schlüssel → {name, height, tee, hole, way, ring}. Beton zeichnet tools/bahnen.py nach der Norm.
+ARTS = json.loads((Path(__file__).parent / "bahnen.json").read_text(encoding="utf-8"))
 
 
 # --- Prüfen --------------------------------------------------------------------------------
@@ -183,24 +179,35 @@ def lines(runs, width):
 
 # --- Hintergrund ---------------------------------------------------------------------------------
 
-def art(template, nr):
-    """Mitgeliefertes Bild der Bahn samt Abschlag und Loch, in Einheiten der Zeichenfläche."""
-    s = VOGELHEIM["stamm"]["bahnen"].get(str(nr)) if template == "vogelheim" else None
-    if not s:
-        return None
-    x, y, w, h = s["vb"]
-    k = 1000 / w
-    at = lambda q: [round((q[0] - x) * k, 2), round((q[1] - y) * k, 2)]
-    return {"height": round(h * k), "tee": at(s["tee"]), "hole": at(s["loch"]), "ring": bool(s["ring"]), "file": f"vogelheim/bahn_{nr:02}.svg", "side": f"vogelheim/schraeg_{nr:02}.webp"}
+def standard_art(system, nr):
+    """Grafik, mit der eine Bahn beginnt. Nur Betonbahnen haben eine feste Reihenfolge, sonst wählt man sie je Bahn aus."""
+    key = f"{system}/{nr:02}"
+    return key if system == "beton" and key in ARTS else None
 
 
-def background(template, nr, image_height):
-    """height, tee, hole, ring und file des Hintergrunds: Foto vor mitgeliefertem Bild vor einfacher Bahnform."""
-    a = art(template, nr)
-    side = {"side": a and a["side"], "file": None}
+def mirrored(art):
+    """Schlüssel der spiegelbildlichen Grafik oder None."""
+    other = art and (art[:-1] if art.endswith("m") else art + "m")
+    return other if other in ARTS else None
+
+
+def mirror(runs, drawing, height):
+    """Läufe und Skizze oben und unten vertauscht, passend zur spiegelbildlichen Grafik."""
+    flip = lambda p: [[q[0], round(height - q[1], 2), *q[2:]] for q in p]
+    return [{**r, "p": flip(r["p"]), "abl": [[-x, y] for x, y in r["abl"]]} for r in runs], [{**e, "p": flip(e["p"])} for e in drawing]
+
+
+def background(art, image_height):
+    """height, tee, hole, way, ring und file des Hintergrunds: Foto vor Bahngrafik vor einfacher Bahnform. way sind Punkte zwischen Abschlag und Loch."""
     if image_height:
-        return {**side, "height": image_height, "tee": [500, round(image_height * .9)], "hole": None, "ring": False}
-    return {**side, **(a or SHAPE)}
+        return {"height": image_height, "tee": [500, round(image_height * .9)], "hole": None, "way": [], "ring": False, "file": None}
+    a = {"way": [], **ARTS.get(art, SHAPE), "file": f"bahnen/{art}.svg" if art in ARTS else None}
+    return {k: a[k] for k in ("height", "tee", "hole", "way", "ring", "file")}
+
+
+def first_line(back):
+    """Linie, mit der ein Lauf beginnt: vom Abschlag der Bahn entlang ins Loch."""
+    return [[*back["tee"], 1], *back["way"], [*(back["hole"] or [500, round(back["height"] * .2)]), 1]]
 
 
 def stroke(height):
@@ -243,50 +250,4 @@ def read_photo(file):
 
 def course_map(course, lanes):
     """Lageplan fertig zum Zeichnen, für Seite und PDF; None, wenn es keinen gibt."""
-    if course["map_id"]:
-        return {"w": 1000, "h": course["map_height"], "file": None, "image": course["map_id"], "lines": [], "texts": [], "own": False, "marks": "",
-                "signs": [{"nr": b["nr"], "name": b["name"], "x": b["map_x"] - 28, "y": b["map_y"] - 28, "size": 56, "label": None, "field": None} for b in lanes if b["map_x"] is not None]}
-    if course["template"] != "vogelheim":
-        return None
-    k, lin, signs = VOGELHEIM["stamm"]["karte"], [], []
-    for b in lanes:
-        n = str(b["nr"])
-        s = VOGELHEIM["stamm"]["bahnen"].get(n)
-        if not s:
-            continue
-        if b["file"]:                               # Linien auf eigenen Fotos passen nicht auf die Karte
-            x, y, a = s["pose"]
-            t = f"scale({MAP_SCALE:.5f}) translate({x} {y}) rotate({a}) translate({s['vb'][0]} {s['vb'][1]}) scale({s['vb'][2] / 1000:.6f})"
-            lin.append({"transform": t, "lines": lines(b["runs"], 7)})
-        (sx, sy), (nx, ny, up), f = k["schilder"][n], k["namen"][n], s["feld"]
-        signs.append({"nr": b["nr"], "name": b["name"], "x": sx, "y": sy, "size": 52, "label": {"x": nx + 10 if up else nx, "y": ny if up else ny + 26, "up": bool(up)}, "field": f})
-    return {"w": 1325, "h": 2245, "file": "vogelheim/karte.svg", "image": None, "lines": lin, "signs": signs, "texts": k["texte"], "own": True, "marks": MAP_MARKS}
-
-
-# --- Übernahme aus dem Projekt „cobigolf-pistenplan“ ---------------------------------------------------
-
-def from_original(data):
-    """[(Nr., Name, Hinweise, Läufe)] und (Titel, Notizen) aus Plandaten im Format von cobigolf-pistenplan (mm im Maßstab 1:87)."""
-    try:
-        out = []
-        for nr in range(1, 19):
-            b, (x0, y0, w, _), k = data["bahnen"][str(nr)], VOGELHEIM["stamm"]["bahnen"][str(nr)]["vb"], None
-            k, height = 1000 / w, art("vogelheim", nr)["height"]
-            runs = [clean_run({**{t: r.get(t, "") for t in (*TEXTS, "name")}, "farbe": r["farbe"], "zeigen": r.get("zeigen", True), "abl": r.get("abl", []), "mehr": r.get("mehr", []),
-                               "dauer": r["dauer"], "p": [[(q[0] - x0) * k, (q[1] - y0) * k, q[2]] for q in r["p"]]}, height) for r in b["laeufe"][:30]]
-            out.append((nr, string(b["name"], 500)[:60], string(b.get("notiz", "")), own_colors(runs)))
-        return out, (" ".join(string(data["titel"], 500).split())[:80] or "Cobigolf Essen-Vogelheim", string(data.get("notiz", "")))
-    except BROKEN:
-        raise Invalid("Die Datei enthält keinen Pistenplan, den die App lesen kann.")
-
-
-def read_original(file):
-    """Plandaten aus einer gespeicherten HTML-Seite des alten Pistenplans oder aus JSON; ohne Datei der mitgelieferte Stand."""
-    if not file or not file.filename:
-        return VOGELHEIM["stand"]
-    text = file.stream.read(8 * 1024 * 1024).decode("utf-8", "replace")
-    m = re.search(r'<script[^>]*\bid="daten"[^>]*>(.*?)</script>', text, re.S)
-    try:
-        return json.loads(m[1] if m else text)
-    except BROKEN:
-        raise Invalid("Die Datei enthält keinen Pistenplan, den die App lesen kann.")
+    return {"h": course["map_height"], "image": course["map_id"], "signs": [{"nr": b["nr"], "name": b["name"], "x": b["map_x"], "y": b["map_y"]} for b in lanes if b["map_x"] is not None]} if course["map_id"] else None

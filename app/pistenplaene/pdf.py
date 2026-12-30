@@ -30,13 +30,13 @@ def lane_art(file):
     return SVGObject.from_file(STATIC / file)
 
 
-def draw_svg(pdf, svg, box, x, y, w):
-    """SVG mit dem Ausschnitt box = (x, y, Breite, Höhe) an die Stelle x, y in Breite w."""
-    k = w / box[2]
+def draw_svg(pdf, svg, height, x, y, w):
+    """SVG der Zeichenfläche 1000 × height an die Stelle x, y in Breite w."""
+    k = w / 1000
     group = GraphicsContext()
     group.add_item(svg.base_group, clone=False)          # Kopieren dauert viermal so lange wie das Zeichnen
-    group.transform = Transform.translation(-box[0], -box[1]) @ Transform.scaling(k, k) @ Transform.translation(x, y)
-    with pdf.rect_clip(x, y, w, box[3] * k), pdf.drawing_context() as ctx:
+    group.transform = Transform.scaling(k, k) @ Transform.translation(x, y)
+    with pdf.rect_clip(x, y, w, height * k), pdf.drawing_context() as ctx:
         ctx.add_item(group, clone=False)
 
 
@@ -57,19 +57,18 @@ def draw_lane(pdf, b, runs, images, x, y, w):
     if b["image_id"]:
         pdf.image(io.BytesIO(images(b["image_id"])), x, y, w, w * h / 1000)
     elif b["file"]:
-        s = plan.VOGELHEIM["stamm"]["bahnen"][str(b["nr"])]["vb"]
-        draw_svg(pdf, lane_art(b["file"]), s, x, y, w)
+        draw_svg(pdf, lane_art(b["file"]), h, x, y, w)
     inner = "" if b["image_id"] or b["file"] else (
         '<path d="M250 1930V766A380 380 0 1 1 750 766V1930Z" fill="#FFFFFF" stroke="#55635B" stroke-width="12"/>'
         '<path d="M340 1690H660V1850H340Z" fill="none" stroke="#55635B" stroke-width="6"/><circle cx="500" cy="480" r="38" fill="#55635B"/>')
     for e in b["drawing"]:
         c = plan.INKS[e["c"]]
         inner += (f'<circle cx="{e["p"][0][0]}" cy="{e["p"][0][1]}" r="24" fill="{c}"/>' if e["t"] == "p" else
-                  f'<path d="{plan.stroke_path(e["p"])}" fill="none" stroke="{c}" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>')
+                  f'<path d="{plan.stroke_path(e["p"])}" fill="none" stroke="{c}" stroke-width="{plan.stroke(h)}" stroke-linecap="round" stroke-linejoin="round"/>')
     width = plan.stroke(h)
     inner += lines_svg(plan.lines(runs, width), width)
     if inner:
-        draw_svg(pdf, as_svg(inner, 1000, h), (0, 0, 1000, h), x, y, w)
+        draw_svg(pdf, as_svg(inner, 1000, h), h, x, y, w)
 
 
 class Column:
@@ -160,37 +159,19 @@ def lane_block(pdf, b, images, x, y, w, draw, flow=False):
 
 
 def draw_map(pdf, m, images, x, y, w, links):
-    k = w / m["w"]
-    h = m["h"] * k
-    if m["image"]:
-        pdf.image(io.BytesIO(images(m["image"])), x, y, w, h)
-    else:
-        svg = SVGObject.from_file(STATIC / m["file"])
-        draw_svg(pdf, svg, (0, 0, 350.57, 594), x, y, w)
-    inner = "".join(f'<g transform="{g["transform"]}">{lines_svg(g["lines"], 8)}</g>' for g in m["lines"] if g["lines"]) + m["marks"]
-    if inner:
-        draw_svg(pdf, as_svg(inner, m["w"], m["h"]), (0, 0, m["w"], m["h"]), x, y, w)
-
-    def label(text, tx, ty, size, angle=0, center=False, color=INK, bold=True):
-        pdf.set_font("Nunito", "B" if bold else "", size * k / .3528)
-        pdf.set_text_color(*color)
-        text = plain(text)
-        with pdf.rotation(angle, x + tx * k, y + ty * k):
-            pdf.text(x + tx * k - (pdf.get_string_width(text) / 2 if center else 0), y + ty * k, text)
-    with pdf.rect_clip(x, y, w, h):
-        for tx, ty, angle, size, color, text in m["texts"]:
-            label(text, tx, ty + size * .35, size, -angle, True, tuple(int(color[i:i + 2], 16) for i in (1, 3, 5)))
+    k = w / 1000
+    pdf.image(io.BytesIO(images(m["image"])), x, y, w, m["h"] * k)
+    pdf.set_font("Nunito", "B", 38 * k / .3528)
+    pdf.set_text_color(255, 255, 255)
+    with pdf.rect_clip(x, y, w, m["h"] * k):
         for s in m["signs"]:
-            pdf.set_fill_color(255, 255, 255)
-            pdf.rect(x + (s["x"] - 3) * k, y + (s["y"] - 3) * k, (s["size"] + 6) * k, (s["size"] + 6) * k, style="F")
-            pdf.set_fill_color(*GREEN)
-            pdf.rect(x + s["x"] * k, y + s["y"] * k, s["size"] * k, s["size"] * k, style="F")
-            label(str(s["nr"]), s["x"] + s["size"] / 2, s["y"] + s["size"] * .76, s["size"] * .7, 0, True, (255, 255, 255))
-            if s["label"] and s["name"]:
-                label(s["name"], s["label"]["x"], s["label"]["y"], 26, 90 if s["label"]["up"] else 0, s["label"]["up"])
+            sx, sy, text = x + s["x"] * k, y + s["y"] * k, str(s["nr"])
+            for color, r in (((255, 255, 255), 31), (GREEN, 28)):
+                pdf.set_fill_color(*color)
+                pdf.rect(sx - r * k, sy - r * k, 2 * r * k, 2 * r * k, style="F")
+            pdf.text(sx - pdf.get_string_width(text) / 2, sy + 14 * k, text)
     for s in m["signs"]:
-        pdf.link(x + s["x"] * k, y + s["y"] * k, s["size"] * k, s["size"] * k, links[s["nr"]])
-    return h
+        pdf.link(x + (s["x"] - 28) * k, y + (s["y"] - 28) * k, 56 * k, 56 * k, links[s["nr"]])
 
 
 class Book(FPDF):
@@ -261,14 +242,13 @@ def build(course, system, lanes, images, now):
             y += max(heights) + 6
             i += 2
         end = Column(pdf, LEFT, y, RIGHT - LEFT, True, True)
-        sources = [course["source"], *dict.fromkeys(r["quelle"] for b in lanes for r in b["runs"] if r["quelle"]),
-                   plan.VOGELHEIM["kartenquelle"] if m and m["own"] else ""]
+        sources = [course["source"], *dict.fromkeys(r["quelle"] for b in lanes for r in b["runs"] if r["quelle"])]
         for t in sources:
             end.text(t, 7.5, color=GREY)
         if m:
             last = pdf.page
             pdf.page = 1
-            w = min(118, 240 * m["w"] / m["h"])
+            w = min(118, 240 * 1000 / m["h"])
             draw_map(pdf, m, images, LEFT, 38, w, links)
             col = Column(pdf, LEFT + w + 7, 38, RIGHT - LEFT - w - 7, True)
             step = min(13, 240 / len(lanes))

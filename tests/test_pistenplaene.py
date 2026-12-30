@@ -1,5 +1,6 @@
 import io
 import json
+from pathlib import Path
 
 from conftest import ORIGIN
 from PIL import Image
@@ -52,7 +53,7 @@ def save(b, nr=1, version=1, runs=(), **data):
 
 
 def test_runs(admin, sql):
-    course(admin)
+    course(admin, system="filz")            # ohne Bahngrafik: Zeichenfläche 1000 × 2000
     t = save(admin, 2, 1, [run(), run(name="<i>Zwei", farbe="#007fd0", zeigen=False)], notes="Ball 1\r\nBande")
     assert "Bahn 2 gespeichert" in t and "Ball 1\nBande" in t and "von Ada Admin" in t and "&lt;i&gt;Zwei" in t and "Schläger" in t
     assert t.count('class="run"') == 1                                                     # der zweite ist ausgeblendet
@@ -69,7 +70,7 @@ def test_runs(admin, sql):
 
 
 def test_bad_plans(admin, sql):
-    course(admin)
+    course(admin, system="filz")
     bad = ["{", "5", "[5]", "null", '{"a":1}', "[{}]", "[" * 100000, json.dumps([run()] * 31)]
     bad += [json.dumps([run(**x)]) for x in ({"p": [[1, 2, 1]]}, {"p": [[1, "2", 1], [3, 4, 1]]}, {"p": [[1, 2]] * 2}, {"p": [[True, 2, 1]] * 2}, {"p": [[1, 2, 0]] * 301}, {"farbe": 5}, {"name": 5}, {"name": "x" * 81},
                                              {"text": "x" * 4001}, {"abl": [[1]]}, {"abl": [[0, 0]] * 21}, {"mehr": ["x"]}, {"dauer": None}, {"dauer": float("nan")}, {"p": [[float("inf"), 2, 1]] * 2}, {"text": "\0"})]
@@ -140,35 +141,59 @@ def test_own_map(admin, sql):
     assert sql("SELECT count(*) AS n FROM plan_images")[0]["n"] == 0
 
 
-def test_vogelheim(admin, sql):
-    t = admin.post(P + "/vogelheim")
-    assert "Cobigolf Essen-Vogelheim" in t and t.count('class="sign"') == 18 and "Kastenpass" in t and "OpenStreetMap" in t and "Blau-Gold" in t
-    t = admin.get(P + "/1/bahn/9")
-    assert "TDI glatt, mg\u00a0V2" in t and "schraeg_09.webp" in t and t.count('class="run"') == 2 and "bahn_09.svg" in t
-    r = sql("SELECT runs FROM lanes WHERE nr = 9")[0]["runs"][1]
-    assert abs(r["p"][-1][0] - (63.79 + .6) * 1000 / 77.44) < .1                              # endet im Loch
-    r = admin.c.get(P + "/1/pdf")
-    assert r.mimetype == "application/pdf" and r.data.startswith(b"%PDF") and "Pistenplan-Cobigolf-Essen-Vogelheim.pdf" in r.headers["Content-Disposition"]
-    # Foto und zurück zum mitgelieferten Bild
-    upload(admin, image((400, 400)), 9)
-    assert "bahn_09.svg" not in admin.get(P + "/1/bahn/9")
-    admin.post(P + "/1/bahn/9/foto", remove="1")
-    assert "bahn_09.svg" in admin.get(P + "/1/bahn/9")
+def test_lane_art(admin, sql):
+    t = course(admin)
+    assert t.count("bahnen/beton/") == 18 and "beton/18.svg" in t
+    assert "bahnen/" not in course(admin, name="Eternit", system="miniaturgolf") and "bahnen/" not in course(admin, name="Cobi", system="cobigolf")
+    assert "Kastenpass" in admin.get(P + "/3/bahn/1/bearbeiten") and "Beton Bahn 5" not in admin.get(P + "/3/bahn/1/bearbeiten")
+    # Spiegeln nimmt Linien, Skizze und Ablegepunkte mit, zweimal ergibt den alten Stand
+    save(admin, 5, 1, [run(p=[[10, 20, 1], [30, 300, 0], [50, 60, 1]])], drawing='[{"t":"f","c":"s","p":[[1,2],[3,4]]}]')
+    assert "Bahn spiegeln" in admin.get(P + "/1/bahn/5/bearbeiten") and "Bahn spiegeln" not in admin.get(P + "/1/bahn/6/bearbeiten")
+    h = json.loads((Path(__file__).parent.parent / "app/pistenplaene/bahnen.json").read_text())["beton/05"]["height"]
+    before = sql("SELECT runs, drawing FROM lanes WHERE course_id = 1 AND nr = 5")[0]
+    assert "beton/05m.svg" in admin.post(P + "/1/bahn/5/grafik", art="beton/05m")
+    r = sql("SELECT runs, drawing FROM lanes WHERE course_id = 1 AND nr = 5")[0]
+    assert r["runs"][0]["p"] == [[10, h - 20, 1], [30, h - 300, 0], [50, h - 60, 1]] and r["runs"][0]["abl"] == [[1, 0]] and r["drawing"][0]["p"] == [[1, h - 2], [3, h - 4]]
+    admin.post(P + "/1/bahn/5/grafik", art="beton/05")
+    assert sql("SELECT runs, drawing FROM lanes WHERE course_id = 1 AND nr = 5")[0] == before
+    # Andere Grafik: Linie beginnt von vorn und folgt der Bahn, Texte bleiben
+    admin.post(P + "/1/bahn/5/grafik", art="beton/04")
+    r = sql("SELECT runs, art FROM lanes WHERE course_id = 1 AND nr = 5")[0]
+    assert r["art"] == "beton/04" and len(r["runs"][0]["p"]) == 3 and r["runs"][0]["baelle"] == "Ball 1"
+    for bad in ("beton/99", "../x", "beton/01m"):
+        admin.post(P + "/1/bahn/5/grafik", 400, art=bad)
+    # Foto geht vor, danach ist die Grafik wieder da
+    assert "beton/06.svg" not in upload(admin, image((400, 400)), 6)
+    assert "beton/06.svg" in admin.post(P + "/1/bahn/6/foto", remove="1")
+    # Andere Art der Anlage: neue Grafiken nur für Bahnen ohne Linien
+    admin.post(P + "/1/bearbeiten", name="G", system="filz", count="18")
+    assert {r["nr"]: r["art"] for r in sql("SELECT nr, art FROM lanes WHERE course_id = 1 AND art IS NOT NULL")} == {5: "beton/04"}
+    # Mehr Bahnen: die neuen bekommen ihre Grafik
+    course(admin, name="Klein", count="3")
+    assert admin.post(P + "/4/bearbeiten", name="Klein", system="beton", count="5").count("bahnen/beton/") == 5
 
 
-def test_vogelheim_from_file(admin, sql):
-    from app.pistenplaene.plan import VOGELHEIM
-    d = json.loads(json.dumps(VOGELHEIM["stand"]))
-    d["titel"], d["bahnen"]["3"]["laeufe"][0]["baelle"] = "Mein Plan", "Eigener </script> Ball"
-    html = '<html><script type="application/json" id="daten">\n' + json.dumps(d).replace("<", "\\u003c") + '\n</script><script id="x">1</script>'
+def test_every_art_works(admin, sql):
+    from app.pistenplaene import pdf, plan
+    from fpdf import FPDF
+    static = Path(plan.__file__).parent.parent / "static"
+    assert len([k for k in plan.ARTS if k.startswith("beton/") and k[-1] != "m"]) == 18 == len([k for k in plan.ARTS if k.startswith("cobigolf/")])
+    assert {k for k in plan.ARTS if k[-1] == "m"} == {f"beton/{n:02}m" for n in (4, 5, 9, 11, 12, 13, 14, 16)}
+    doc = FPDF()
+    doc.add_page()
+    for key, a in plan.ARTS.items():
+        text = (static / f"bahnen/{key}.svg").read_text(encoding="utf-8")
+        assert f'viewBox="0 0 1000 {a["height"]}"' in text
+        for x, y in (a["tee"], a["hole"], *(w[:2] for w in a.get("way", []))):
+            assert 0 < x < 1000 and 0 < y < a["height"], key
+        pdf.draw_svg(doc, pdf.lane_art(f"bahnen/{key}.svg"), a["height"], 10, 10, 80)
+    assert doc.output().startswith(b"%PDF")
 
-    def send(text):
-        return admin.c.post(P + "/vogelheim", data={"file": (io.BytesIO(text.encode()), "plan.html")}, headers=ORIGIN, follow_redirects=True).text
-    assert "Mein Plan" in send(html)
-    assert sql("SELECT runs FROM lanes WHERE nr = 3")[0]["runs"][0]["baelle"] == "Eigener </script> Ball"
-    for bad in ("", "kein Plan", "{}", '{"bahnen": {}}', "[" * 100000):
-        assert "keinen Pistenplan" in send(bad)
-    assert sql("SELECT count(*) AS n FROM courses")[0]["n"] == 1
+
+def test_save_name_and_next(admin, sql):
+    course(admin)
+    assert "Bahn 2 bearbeiten" in save(admin, 1, 1, [run()], lane_name="  Erste   Bahn ", next="1")
+    assert sql("SELECT name FROM lanes WHERE nr = 1")[0]["name"] == "Erste Bahn"
 
 
 def test_pdf_with_difficult_content(admin, sql):
@@ -187,7 +212,6 @@ def test_pdf_with_difficult_content(admin, sql):
 
 def test_migration_keeps_old_plans(app, sql):
     """Stand vor 003: Spiellinien werden Läufe, Skizzen und Fotos bleiben."""
-    from pathlib import Path
     from app import db
     sql("DROP SCHEMA public CASCADE")
     sql("CREATE SCHEMA public")
@@ -197,7 +221,7 @@ def test_migration_keeps_old_plans(app, sql):
     sql("INSERT INTO migrations (name) VALUES ('001_basis.sql'), ('002_pistenplaene.sql')")
     sql("INSERT INTO courses (name, system) VALUES ('Alt', 'beton')")
     old = [{"t": "f", "c": "s", "p": [[1, 2], [3, 4]]}, *LINE, {"t": "p", "c": "b", "p": [[7, 8]]}, {**LINE[0], "c": "b"}]
-    sql("INSERT INTO lanes (course_id, nr, notes, drawing, photo, thumb, height, version) VALUES (1, 1, 'n', %s, 'foto', 'klein', 1500, 3), (1, 2, '', '[]', NULL, NULL, 2000, 1)", json.dumps(old))
+    sql("INSERT INTO lanes (course_id, nr, notes, drawing, photo, thumb, height, version) VALUES (1, 1, 'n', %s, 'foto', 'klein', 1500, 3), (1, 2, '', '[]', NULL, NULL, 2000, 1), (1, 3, '', '[{\"t\":\"f\",\"c\":\"s\",\"p\":[[1,2],[3,4]]}]', NULL, NULL, 2000, 2)", json.dumps(old))
     with app.extensions["pool"].connection() as c:
         db.migrate(c)
     a = sql("SELECT l.*, i.photo, i.height FROM lanes l LEFT JOIN plan_images i ON i.id = l.image_id ORDER BY nr")
@@ -206,7 +230,8 @@ def test_migration_keeps_old_plans(app, sql):
     from app.pistenplaene.plan import clean_runs
     assert clean_runs(json.dumps(a[0]["runs"]), 1500)[0]["dauer"] == 5
     assert a[1]["runs"] == [] and a[1]["image_id"] is None
-    assert [(v["nr"], v["notes"]) for v in sql("SELECT nr, notes FROM lane_versions")] == [(1, "n")]
+    assert [r["art"] for r in a] == [None, "beton/02", None]                                # was auf der einfachen Form gezeichnet ist, bleibt dort
+    assert [(v["nr"], v["notes"]) for v in sql("SELECT nr, notes FROM lane_versions ORDER BY nr")] == [(1, "n"), (3, "")]
 
 
 def test_rights(admin, make, browser, sql):
@@ -225,7 +250,7 @@ def test_rights(admin, make, browser, sql):
     assert b.c.get(P + "/1/pdf").data.startswith(b"%PDF")
     for p in ("/neu", "/1/bahn/1/fassungen", "/1/lageplan"):
         b.get(P + p, 403)
-    for p in ("/neu", "/1/bearbeiten", "/1/bahn/1/bearbeiten", "/1/bahn/1/foto", "/1/bahn/1/fassungen/1", "/1/lageplan", "/1/lageplan/bild", "/vogelheim", "/1/loeschen"):
+    for p in ("/neu", "/1/bearbeiten", "/1/bahn/1/bearbeiten", "/1/bahn/1/foto", "/1/bahn/1/fassungen/1", "/1/lageplan", "/1/lageplan/bild", "/1/bahn/1/grafik", "/1/loeschen"):
         b.post(P + p, 403, **edit)
     role = sql("SELECT id FROM roles WHERE name = 'Bearbeiten'")[0]["id"]
     admin.post(f"/verwaltung/gruppen/{gid}", name="G", members=[uid], role_pistenplaene=role)
