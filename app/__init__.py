@@ -80,8 +80,8 @@ def create_app():
     def home():
         return render_template("home.html", visible=[m for m in access.MODULES if access.can(m)])
 
-    from app import admin, anlagen, auth, baelle, pistenplaene
-    for m in (auth, admin, anlagen, pistenplaene, baelle):
+    from app import admin, anlagen, auth, baelle, ergebnisse, pistenplaene
+    for m in (auth, admin, anlagen, pistenplaene, ergebnisse, baelle):
         app.register_blueprint(m.bp)
     return app
 

@@ -1,0 +1,7 @@
+{% extends 'ergebnisse/base.html' %}{% block title %}Ergebnismanagement{% endblock %}
+{% block actions %}{% if courses and can('ergebnisse', 'anlegen') %}{{ ui.link('Runde erfassen', url_for('.entry', plan=a.plan or none), 'primary') }}{% endif %}{% endblock %}
+{% block content %}{% set active = a.values()|select|list %}{% if rounds or active %}{{ filters(a) }}<p class="muted">{{ amount(rounds|length) }}</p>{% endif %}
+<div class="card flush">{% if rounds %}<ul class="list">{% for r in rounds %}<li><a href="{{ url_for('.round_', rid=r.id) }}"><span><b>{{ r.player }}</b><span class="muted small">{{ r.played_on|tag }} · {{ r.title }}{% if r.tournament %} · {{ r.tournament }}, Runde {{ r.tournament_round }}{% endif %}</span></span>
+  <span class="row">{% if r.aces %}<span class="small">{{ aces(r.aces) }}</span>{% endif %}{{ ui.badge(KINDS[r.kind], 'warn' if r.kind == 'turnier' else '') }}<b>{{ r.total }}</b></span></a></li>{% endfor %}</ul>
+{% elif active %}<div class="empty"><p class="muted">Keine Runde passt zu dieser Auswahl.</p></div>{% elif not courses %}{{ no_plan() }}
+{% else %}<div class="empty"><h2>Noch keine Runde</h2><p class="muted">{{ 'Erfasse die erste Runde Bahn für Bahn, für dich allein oder gleich für alle Mitspieler.' if can('ergebnisse', 'anlegen') else 'Sobald jemand eine Runde erfasst, erscheint sie hier.' }}</p>{% if can('ergebnisse', 'anlegen') %}{{ ui.link('Runde erfassen', url_for('.entry'), 'primary') }}{% endif %}</div>{% endif %}</div>{% endblock %}

@@ -204,6 +204,8 @@ def user_delete(uid):
     u = editable(uid)
     try:
         keep_an_admin(u, "löschen")
+        if db.value("SELECT EXISTS (SELECT 1 FROM rounds WHERE player_id = %(u)s UNION ALL SELECT 1 FROM tournament_players WHERE player_id = %(u)s)", {"u": uid}):
+            raise Invalid("Zu diesem Konto gibt es Runden oder Turniere. Lösche sie zuerst oder sperre das Konto, dann bleiben die Ergebnisse erhalten.")
     except Invalid as e:
         flash(str(e), "error")
         return redirect(url_for(".user", uid=uid))

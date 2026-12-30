@@ -23,6 +23,9 @@
 {% macro check(name, label, checked=false, value='1', hint='', disabled=false) %}
 <label class="check"><input type="checkbox" name="{{ name }}" value="{{ value }}"{{ ' checked' if checked }}{{ ' disabled' if disabled }}{{ kwargs|xmlattr }}><span>{{ label }}{% if hint %}<small>{{ hint }}</small>{% endif %}</span></label>{% endmacro %}
 
+{# Schläge auf einer Bahn, Zelle im Spielzettel (.sheet) #}
+{% macro score(name, label, value='') %}<div class="field"><input name="{{ name }}" type="number" inputmode="numeric" min="1" max="7" required aria-label="{{ label }}" value="{{ value }}"{{ kwargs|xmlattr }}></div>{% endmacro %}
+
 {% macro button(label, kind='primary') %}<button class="btn {{ kind }}"{{ kwargs|xmlattr }}>{{ label }}</button>{% endmacro %}
 {% macro link(label, href, kind='') %}<a class="btn {{ kind }}" href="{{ href }}">{{ label }}</a>{% endmacro %}
 {% macro badge(label, kind='') %}<span class="badge {{ kind }}">{{ label }}</span>{% endmacro %}

@@ -1,6 +1,6 @@
 # Minigolf-Cockpit
 
-Web-App für den Minigolfverein. Dies ist die Grundlage: Konten, Rechte, Einstellungen und ein einheitliches Design. Fachliche Funktionen kommen als Module dazu; bisher die Anlagen, ihre Pistenpläne und die Ballverwaltung.
+Web-App für den Minigolfverein. Dies ist die Grundlage: Konten, Rechte, Einstellungen und ein einheitliches Design. Fachliche Funktionen kommen als Module dazu; bisher die Anlagen, ihre Pistenpläne, das Ergebnismanagement und die Ballverwaltung.
 
 ## Starten
 
@@ -46,6 +46,10 @@ Ein Pistenplan gehört zu genau einer Anlage; eine Anlage kann mehrere haben, zu
 - **PDF**: der ganze Plan zum Drucken, erzeugt auf dem Server.
 
 Aufbau: `plan.py` prüft und rechnet, `pdf.py` zeichnet das PDF, `static/plan-*.js` die Bedienung im Browser. Beton-, Miniaturgolf- und Filzbahnen zeichnet `python3 tools/bahnen.py` nach den Normungsbestimmungen S 11, S 12 und S 13 des DMV; Maße, Abschlag und Loch stehen in `bahnen.json`. Editor und Cobigolf-Grafiken stammen aus [cobigolf-pistenplan](https://github.com/blackefect/cobigolf-pistenplan). Die Kurven rechnen Python und JavaScript getrennt; ein Browsertest vergleicht beide. Fotos werden verkleinert, von Metadaten befreit und in der Datenbank gespeichert. Die Schrift Nunito steht unter der SIL Open Font License (`app/pistenplaene/fonts/`).
+
+## Ergebnismanagement
+
+Runden Bahn für Bahn (1 bis 7 Schläge), einzeln oder für mehrere Spieler auf einmal, dazu Turniere mit Rangliste und eine Statistik mit Rekorden. Gespielt wird auf einem Pistenplan: Er liefert Anlage, Bahnzahl und Bahnnamen. Spieler sind die freigeschalteten Konten. Wer das Modul ansehen darf, sieht alle Ergebnisse; wer anlegen darf, trägt für alle ein. Pläne und Konten mit Ergebnissen lassen sich nicht löschen, Konten aber sperren. Tabellen: `rounds`, `tournaments`, `tournament_players`. Vorbild ist [minigolf-datenbank](https://github.com/blackefect/minigolf-datenbank).
 
 ## Ballverwaltung
 

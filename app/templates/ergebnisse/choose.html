@@ -1,0 +1,6 @@
+{% extends 'ergebnisse/base.html' %}{% block title %}Runde erfassen{% endblock %}
+{% block top %}{{ ui.crumbs([('Ergebnismanagement', url_for('.index'))] + ([(t.name, url_for('.tournament', tid=t.id))] if t else [])) }}{{ ui.head('Runde %d erfassen'|format(turn) if t else 'Runde erfassen', t.title if t else '') }}{% endblock %}
+{% block content %}{% if not courses %}<div class="card flush">{{ no_plan() }}</div>{% elif not choice %}<div class="card empty"><p class="muted">Für diese Runde sind alle Ergebnisse erfasst.</p></div>{% else %}
+<form class="stack"><section class="card"><div class="form">{% if t %}<input type="hidden" name="tournament" value="{{ t.id }}"><input type="hidden" name="round" value="{{ turn }}">{% else %}{{ ui.select('plan', 'Pistenplan', [('', 'Bitte wählen')] + courses, plan) }}{% endif %}
+  <fieldset><legend>Wer hat gespielt?</legend><div class="checks">{% for p, name in choice %}{{ ui.check('player', name, t or p == user.id, value=p) }}{% endfor %}</div></fieldset></div></section>
+<div class="row">{{ ui.button('Weiter zum Spielzettel', name='go', value='1') }}{{ ui.link('Abbrechen', url_for('.tournament', tid=t.id) if t else url_for('.index')) }}</div></form>{% endif %}{% endblock %}
