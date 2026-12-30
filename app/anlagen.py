@@ -10,7 +10,10 @@ from app.pistenplaene import plans_of
 
 bp = Blueprint("anlagen", __name__, url_prefix="/anlagen")
 
-EMPTY = {"name": "", "place": "", "address": "", "website": "", "notes": ""}
+STATES = ("Baden-Württemberg", "Bayern", "Berlin", "Brandenburg", "Bremen", "Hamburg", "Hessen", "Mecklenburg-Vorpommern", "Niedersachsen", "Nordrhein-Westfalen",
+          "Rheinland-Pfalz", "Saarland", "Sachsen", "Sachsen-Anhalt", "Schleswig-Holstein", "Thüringen")
+STATE_OPTIONS = [(s, s) for s in STATES]
+EMPTY = {"name": "", "place": "", "state": "", "address": "", "website": "", "notes": ""}
 
 
 def load(vid):
@@ -29,8 +32,10 @@ def clean_website(text):
 @bp.get("/")
 @requires("anlagen")
 def index():
-    found = db.rows("SELECT v.*, (SELECT count(*) FROM courses WHERE venue_id = v.id) AS plans FROM venues v ORDER BY lower(v.name), lower(v.place)")
-    return render_template("anlagen/index.html", venues=found)
+    state = request.args.get("state", "")
+    found = db.rows("""SELECT v.*, (SELECT count(*) FROM courses WHERE venue_id = v.id) AS plans FROM venues v
+                       WHERE %(s)s = '' OR v.state = %(s)s ORDER BY lower(v.name), lower(v.place)""", {"s": state})
+    return render_template("anlagen/index.html", venues=found, state=state, states=STATE_OPTIONS)
 
 
 @bp.get("/<int:vid>")
@@ -48,19 +53,21 @@ def edit(vid):
     v, f = load(vid) if vid else EMPTY, request.form
     if request.method == "POST":
         try:
-            new = {"name": clean_name(f.get("name")), "website": clean_website(f.get("website")), "notes": f.get("notes", "").replace("\r\n", "\n").strip()[:4000],
+            if f.get("state", "") not in ("", *STATES):
+                raise Invalid("Dieses Bundesland gibt es nicht.")
+            new = {"state": f.get("state", ""), "name": clean_name(f.get("name")), "website": clean_website(f.get("website")), "notes": f.get("notes", "").replace("\r\n", "\n").strip()[:4000],
                    "place": " ".join(f.get("place", "").split())[:80], "address": " ".join(f.get("address", "").split())[:200]}
             if db.value("SELECT id FROM venues WHERE lower(name) = lower(%s) AND lower(place) = lower(%s) AND id IS DISTINCT FROM %s", (new["name"], new["place"], vid)):
                 raise Invalid("Diese Anlage gibt es schon. Gleiche Namen gehen nur mit verschiedenen Orten.")
             if vid:
-                db.run("UPDATE venues SET name = %(name)s, place = %(place)s, address = %(address)s, website = %(website)s, notes = %(notes)s WHERE id = %(id)s", {**new, "id": vid})
+                db.run("UPDATE venues SET name = %(name)s, place = %(place)s, state = %(state)s, address = %(address)s, website = %(website)s, notes = %(notes)s WHERE id = %(id)s", {**new, "id": vid})
             else:
-                vid = db.value("INSERT INTO venues (name, place, address, website, notes) VALUES (%(name)s, %(place)s, %(address)s, %(website)s, %(notes)s) RETURNING id", new)
+                vid = db.value("INSERT INTO venues (name, place, state, address, website, notes) VALUES (%(name)s, %(place)s, %(state)s, %(address)s, %(website)s, %(notes)s) RETURNING id", new)
             flash(f"Anlage „{new['name']}“ gespeichert.", "ok")
             return redirect(url_for(".venue", vid=vid))
         except Invalid as e:
             flash(str(e), "error")
-    return render_template("anlagen/edit.html", v=v, vid=vid, f=f, plans=db.value("SELECT count(*) FROM courses WHERE venue_id = %s", (vid,)))
+    return render_template("anlagen/edit.html", v=v, vid=vid, f=f, states=STATE_OPTIONS, plans=db.value("SELECT count(*) FROM courses WHERE venue_id = %s", (vid,)))
 
 
 @bp.post("/<int:vid>/loeschen")

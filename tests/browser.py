@@ -121,6 +121,9 @@ with sync_playwright() as p:
     dl.value.save_as(f"/out/{ENG}-filz.pdf"); g.goto(URL+f"/pistenplaene/{fid}/bearbeiten"); g.click("summary"); g.click("text=Endgültig löschen"); expect(g.locator("h1")).to_have_text("Pistenpläne"); g.wait_for_load_state()       # sonst bricht der nächste Sprung das Laden ab, und WebKit meldet Fehler
     g.goto(URL+"/pistenplaene/neu"); g.select_option("[name=venue]",label="Godesberg, Bonn"); g.fill("[name=name]","Turnier 2027"); g.click("button:has-text('Pistenplan anlegen')"); expect(g.locator("h1")).to_have_text("Godesberg · Turnier 2027")
     g.goto(URL+"/pistenplaene/"); assert g.locator("h2").all_inner_texts()==["Bodendorf","Godesberg Bonn"] and g.locator(".list b").all_inner_texts()==["Miniaturgolf (Eternit)","Beton","Turnier 2027"]
+    # Anlagen nach Bundesland filtern
+    g.goto(URL+"/anlagen/1/bearbeiten"); g.select_option("[name=state]","Nordrhein-Westfalen"); g.click("text=Anlage speichern"); expect(g.locator(".head p")).to_have_text("Bonn · Nordrhein-Westfalen"); g.goto(URL+"/anlagen/"); expect(g.locator(".list b")).to_have_count(2)
+    g.select_option("[name=state]","Nordrhein-Westfalen"); g.click("button:has-text('Filtern')"); expect(g.locator(".list b")).to_have_text(["Godesberg"]); expect(g.locator("[name=state]")).to_have_value("Nordrhein-Westfalen")
     # Ballverwaltung: Lackierung ergänzen, Ball anlegen, suchen, filtern, bearbeiten, löschen
     g.goto(URL+"/"); g.click("nav >> text=Ballverwaltung"); expect(g.locator("h2")).to_have_text("Noch kein Ball"); g.click("text=Lackierungen"); g.fill("[name=name]","Glitzerlack"); g.click("text=Lackierung hinzufügen"); expect(g.locator("h2")).to_have_count(8)
     for mk,se,na,bo,fi in (("3D","Classic","Testball Eins","12,5","Raulack"),("Reisinger","","Testball Zwei","45","Lackiert"),("3D","","Testball Drei","","")):

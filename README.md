@@ -34,7 +34,7 @@ Wer in der Benutzerverwaltung bearbeiten darf, kann fremde Passwörter neu setze
 
 ## Anlagen
 
-Jede Minigolfanlage steht einmal in der App: Name, Ort, Adresse, Website, Notizen. Andere Module verknüpfen ihre Daten damit, zuerst die Pistenpläne. Auf der Seite der Anlage stehen ihre Pläne, und solange es welche gibt, lässt sie sich nicht löschen. In den Tabellen heißt die Anlage `venues`, der Pistenplan `courses`.
+Jede Minigolfanlage steht einmal in der App: Name, Ort, Bundesland, Adresse, Website, Notizen. Die Liste lässt sich nach Bundesland filtern. Andere Module verknüpfen ihre Daten damit, zuerst die Pistenpläne. Auf der Seite der Anlage stehen ihre Pläne, und solange es welche gibt, lässt sie sich nicht löschen. In den Tabellen heißt die Anlage `venues`, der Pistenplan `courses`.
 
 ## Pistenpläne
 

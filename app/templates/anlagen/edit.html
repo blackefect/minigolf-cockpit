@@ -3,6 +3,7 @@
 {% block content %}<form method="post" class="stack"><section class="card"><div class="form">
   {{ ui.field('name', 'Name', f.name if f else v.name, required=true, maxlength=80, placeholder='Zum Beispiel Godesberg') }}
   {{ ui.field('place', 'Ort', f.place if f else v.place, maxlength=80) }}
+  {{ ui.select('state', 'Bundesland', [('', 'Keine Angabe')] + states, f.state if f else v.state) }}
   {{ ui.field('address', 'Adresse', f.address if f else v.address, maxlength=200) }}
   {{ ui.field('website', 'Website', f.website if f else v.website, maxlength=300, inputmode='url') }}
   {{ ui.field('notes', 'Notizen', f.notes if f else v.notes, rows=4, maxlength=4000, hint='Zum Beispiel Öffnungszeiten, Ansprechpartner oder Parkplätze') }}</div></section>

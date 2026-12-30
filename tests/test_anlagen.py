@@ -57,3 +57,18 @@ def test_venue_rights(admin, make, sql):
     group(admin, sql, "Büro", [uid], anlagen="Bearbeiten")
     b.post(A + "/1/bearbeiten", **form)
     b.post(A + "/1/loeschen", 403)
+
+
+def test_state_filter(admin, sql):
+    admin.post(A + "/neu", name="Godesberg", place="Bonn", state="Nordrhein-Westfalen")
+    admin.post(A + "/neu", name="Bodendorf", state="Rheinland-Pfalz")
+    admin.post(A + "/neu", name="Irgendwo")
+    t = admin.get(A + "/")
+    assert all(x in t for x in ("<b>Godesberg</b>", "Bonn · Nordrhein-Westfalen", "<b>Bodendorf</b>", "<b>Irgendwo</b>"))
+    t = admin.get(A + "/?state=Rheinland-Pfalz")
+    assert "<b>Bodendorf</b>" in t and "<b>Godesberg</b>" not in t and "<b>Irgendwo</b>" not in t and '<option value="Rheinland-Pfalz" selected>' in t
+    t = admin.get(A + "/?state=Hessen")
+    assert "noch keine Anlage eingetragen" in t and "Noch keine Anlage<" not in t and "Anlage anlegen" in t
+    assert 'class="note error"' in admin.post(A + "/1/bearbeiten", name="Godesberg", state="Atlantis")
+    assert '<option value="Nordrhein-Westfalen" selected>' in admin.get(A + "/1/bearbeiten")
+    assert sql("SELECT state FROM venues ORDER BY id")[0]["state"] == "Nordrhein-Westfalen"

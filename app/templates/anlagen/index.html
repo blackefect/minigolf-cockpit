@@ -1,5 +1,7 @@
 {% extends 'base.html' %}{% block title %}Anlagen{% endblock %}
-{% block top %}{% call ui.head('Anlagen') %}{% if venues and can('anlagen', 'anlegen') %}{{ ui.link('Anlage anlegen', url_for('.edit'), 'primary') }}{% endif %}{% endcall %}{% endblock %}
-{% block content %}<div class="card flush">{% if venues %}<ul class="list">{% for v in venues %}<li><a href="{{ url_for('.venue', vid=v.id) }}"><span><b>{{ v.name }}</b>{% if v.place %}<span class="muted small">{{ v.place }}</span>{% endif %}</span>
+{% block top %}{% call ui.head('Anlagen') %}{% if (venues or state) and can('anlagen', 'anlegen') %}{{ ui.link('Anlage anlegen', url_for('.edit'), 'primary') }}{% endif %}{% endcall %}{% endblock %}
+{% block content %}{% if venues or state %}<form class="row" role="search">{{ ui.select('state', 'Bundesland', [('', 'Alle')] + states, state) }}<div class="field"><span aria-hidden="true">&nbsp;</span>{{ ui.button('Filtern', '') }}</div></form>{% endif %}
+<div class="card flush">{% if venues %}<ul class="list">{% for v in venues %}<li><a href="{{ url_for('.venue', vid=v.id) }}"><span><b>{{ v.name }}</b>{% if v.place or v.state %}<span class="muted small">{{ [v.place, v.state]|select|join(' · ') }}</span>{% endif %}</span>
   {% if can('pistenplaene') %}{{ ui.badge('Noch kein Pistenplan' if not v.plans else '1 Pistenplan' if v.plans == 1 else '%d Pistenpläne'|format(v.plans), 'good' if v.plans else '') }}{% endif %}</a></li>{% endfor %}</ul>
+{% elif state %}<div class="empty"><p class="muted">In diesem Bundesland ist noch keine Anlage eingetragen.</p></div>
 {% else %}<div class="empty"><h2>Noch keine Anlage</h2><p class="muted">{{ 'Lege die erste Anlage an. Danach kannst du sie mit Pistenplänen verknüpfen.' if can('anlagen', 'anlegen') else 'Sobald jemand eine Anlage anlegt, erscheint sie hier.' }}</p>{% if can('anlagen', 'anlegen') %}{{ ui.link('Anlage anlegen', url_for('.edit'), 'primary') }}{% endif %}</div>{% endif %}</div>{% endblock %}
