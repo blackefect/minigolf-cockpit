@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% block title %}{{ 'Ball bearbeiten' if bid else 'Ball anlegen' }}{% endblock %}
+{% macro num(k) %}{{ ui.field(k, NUMBERS[k][0] ~ ' (' ~ NUMBERS[k][1] ~ ')', v[k], inputmode='decimal', maxlength=9, autocomplete='off') }}{% endmacro %}
+{% block top %}{{ ui.crumbs([('Ballverwaltung', url_for('.index'))] + ([(b.name, url_for('.ball', bid=bid))] if bid else [])) }}{{ ui.head('Ball bearbeiten' if bid else 'Ball anlegen') }}{% endblock %}
+{% block content %}<form method="post" class="stack"><section class="card"><div class="form">
+  {{ ui.field('maker', 'Hersteller', v.maker, required=true, maxlength=80) }}
+  {{ ui.field('series', 'Serie', v.series, maxlength=80) }}
+  {{ ui.field('name', 'Ballname', v.name, required=true, maxlength=80) }}
+  <div class="names">{{ num('bounce') }}{{ num('hardness') }}{{ num('weight') }}{{ num('size') }}</div>
+  {{ ui.select('finish_id', 'Lackierung', [('', 'Keine Angabe')] + finishes, v.finish_id or '') }}
+  <div class="names">{{ ui.field('bought', 'Kaufdatum', v.bought, type='date', min='1950-01-01', max=today) }}{{ num('price') }}</div></div></section>
+<div class="row">{{ ui.button('Ball speichern' if bid else 'Ball anlegen') }}{{ ui.link('Abbrechen', url_for('.ball', bid=bid) if bid else url_for('.index')) }}</div></form>{% endblock %}

@@ -26,6 +26,7 @@ class Module:
 MODULES = {m.key: m for m in (
     Module("anlagen", "Anlagen", "Minigolfanlagen mit Ort und Kontakt", "anlagen.index"),
     Module("pistenplaene", "Pistenpläne", "Zu jeder Anlage die Bahnen mit ihren Läufen", "pistenplaene.index"),
+    Module("baelle", "Ballverwaltung", "Alle Bälle im Besitz mit ihren Werten", "baelle.index"),
     Module("benutzer", "Benutzerverwaltung", "Konten anlegen, freischalten und sperren (ohne Administratoren)", "admin.users", admin=True),
 )}
 

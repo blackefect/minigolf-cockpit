@@ -1,0 +1,5 @@
+{% extends 'base.html' %}{% block title %}Lackierungen{% endblock %}
+{% block top %}{{ ui.crumbs([('Ballverwaltung', url_for('.index'))]) }}{{ ui.head('Lackierungen', 'Diese Auswahl erscheint beim Anlegen und Bearbeiten eines Balls.') }}{% endblock %}
+{% block content %}<form method="post" class="row">{{ ui.field('name', 'Neue Lackierung', name, required=true, maxlength=80) }}<div class="field"><span aria-hidden="true">&nbsp;</span>{{ ui.button('Lackierung hinzufügen') }}</div></form>
+{% for f in finishes %}<section class="card"><div class="head"><div><h2>{{ f.name }}</h2><p class="muted small">{{ 'Bei keinem Ball eingetragen' if not f.used else 'Bei 1 Ball eingetragen' if f.used == 1 else 'Bei %d Bällen eingetragen'|format(f.used) }}</p></div>
+  {% if not f.used and can('baelle', 'loeschen') %}{{ ui.confirm('Löschen', 'Die Lackierung verschwindet aus der Auswahl.', url_for('.finish_delete', fid=f.id), 'Endgültig löschen') }}{% endif %}</div></section>{% else %}<p class="muted">Noch keine Lackierung.</p>{% endfor %}{% endblock %}

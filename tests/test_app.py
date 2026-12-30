@@ -240,7 +240,7 @@ def test_settings_validation(admin):
 
 
 def test_all_pages(admin, sql):
-    for p in ("", "konto", "anlagen/", "anlagen/neu", "pistenplaene/", "pistenplaene/neu", *(f"verwaltung/{x}" for x in ("", "benutzer", "benutzer?q=%25&status=active", "benutzer/neu", "benutzer/neu?art=email", "benutzer/1",
+    for p in ("", "konto", "anlagen/", "anlagen/neu", "pistenplaene/", "pistenplaene/neu", "baelle/", "baelle/neu", "baelle/lackierungen", *(f"verwaltung/{x}" for x in ("", "benutzer", "benutzer?q=%25&status=active", "benutzer/neu", "benutzer/neu?art=email", "benutzer/1",
               "gruppen", "gruppen/neu", f"gruppen/{gid(sql)}", "rollen", "rollen/neu", "rollen/1", "einstellungen", "e-mail", "design"))):
         admin.get("/" + p)
     for p in ("gibt-es-nicht", "verwaltung/benutzer/99", "verwaltung/gruppen/99", "verwaltung/rollen/99"):

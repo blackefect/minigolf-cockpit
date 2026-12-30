@@ -1,6 +1,6 @@
 # Minigolf-Cockpit
 
-Web-App für den Minigolfverein. Dies ist die Grundlage: Konten, Rechte, Einstellungen und ein einheitliches Design. Fachliche Funktionen kommen als Module dazu; bisher die Anlagen und ihre Pistenpläne.
+Web-App für den Minigolfverein. Dies ist die Grundlage: Konten, Rechte, Einstellungen und ein einheitliches Design. Fachliche Funktionen kommen als Module dazu; bisher die Anlagen, ihre Pistenpläne und die Ballverwaltung.
 
 ## Starten
 
@@ -46,6 +46,10 @@ Ein Pistenplan gehört zu genau einer Anlage; eine Anlage kann mehrere haben, zu
 - **PDF**: der ganze Plan zum Drucken, erzeugt auf dem Server.
 
 Aufbau: `plan.py` prüft und rechnet, `pdf.py` zeichnet das PDF, `static/plan-*.js` die Bedienung im Browser. Beton-, Miniaturgolf- und Filzbahnen zeichnet `python3 tools/bahnen.py` nach den Normungsbestimmungen S 11, S 12 und S 13 des DMV; Maße, Abschlag und Loch stehen in `bahnen.json`. Editor und Cobigolf-Grafiken stammen aus [cobigolf-pistenplan](https://github.com/blackefect/cobigolf-pistenplan). Die Kurven rechnen Python und JavaScript getrennt; ein Browsertest vergleicht beide. Fotos werden verkleinert, von Metadaten befreit und in der Datenbank gespeichert. Die Schrift Nunito steht unter der SIL Open Font License (`app/pistenplaene/fonts/`).
+
+## Ballverwaltung
+
+Alle Bälle im Besitz, ein gemeinsamer Bestand für alle mit Zugriff. Pflicht sind Hersteller und Ballname. Die Auswahl der Lackierungen ergänzt man in der App unter Ballverwaltung → Lackierungen. Tabellen: `balls` und `ball_finishes`.
 
 ## Neues Modul
 
