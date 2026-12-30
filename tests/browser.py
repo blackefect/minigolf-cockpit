@@ -36,9 +36,10 @@ with sync_playwright() as p:
     runs=lambda q: q.evaluate("JSON.parse(document.querySelector('[name=runs]').value)")
     expect(area.locator("image")).to_have_attribute("href",re.compile("beton/01.svg")); T,L=[43.6,112.2],[879.6,112.2]                         # Grafik der Bahn ist gleich da
     g.click("text=+ Neuer Lauf"); expect(area.locator("[data-point]")).to_have_count(2); p=runs(g)[0]["p"]; assert p==[T+[1],L+[1]],p
-    drag(g,(250,112),(250,80)); p=runs(g)[0]["p"]; assert len(p)==3 and p[1][2]==0 and abs(p[1][0]-250)<4 and abs(p[1][1]-80)<4,p                 # auf die Linie: Punkt setzen und ziehen
+    drag(g,(250,112),(250,80)); p=runs(g)[0]["p"]; assert len(p)==3 and p[1][2]==1 and abs(p[1][0]-250)<4 and abs(p[1][1]-80)<4,p                 # auf die Linie: Punkt setzen und ziehen
     expect(area.locator(".knob")).to_have_count(3); drag(g,area.locator("[data-track='1']").evaluate("n=>{const q=n.getPointAtLength(n.getTotalLength()/2);return [q.x,q.y]}")); assert len(runs(g)[0]["p"])==4,runs(g); g.click("text=Punkt löschen"); assert len(runs(g)[0]["p"])==3
-    area.locator("[data-point='1']").click(); g.get_by_label("Bande").check(); assert runs(g)[0]["p"][1][2]==1
+    area.locator("[data-point='1']").click(); g.get_by_label("Bogen").check(); assert runs(g)[0]["p"][1][2]==0; g.get_by_label("Gerade",exact=True).check(); assert runs(g)[0]["p"][1][2]==1
+    g.click("text=Gerader Stoß"); assert len(runs(g)[0]["p"])==2; expect(g.locator("text=Gerader Stoß")).to_be_disabled(); g.get_by_label("Bogen").check(); drag(g,(400,112),(400,90)); assert runs(g)[0]["p"][1][2]==0; g.click("[data-do=undo]"); g.click("[data-do=undo]"); g.get_by_label("Gerade",exact=True).check(); assert len(runs(g)[0]["p"])==3; area.locator("[data-point='1']").click()
     area.focus(); g.keyboard.press("Shift+ArrowLeft"); assert abs(runs(g)[0]["p"][1][0]-p[1][0]+10)<.2
     drag(g,L,(860,150)); drag(g,runs(g)[0]["p"][2][:2],(876,115)); assert runs(g)[0]["p"][2]==L+[1],runs(g)                                      # rastet im Loch ein
     ring=g.locator(".colors :checked + span"); off=ring.evaluate("n=>{const a=n.getBoundingClientRect(),b=n.querySelector('circle').getBoundingClientRect();return [a.x+a.width/2-b.x-b.width/2,a.y+a.height/2-b.y-b.height/2,a.width-a.height]}"); assert all(abs(v)<.3 for v in off),off     # Kreis sitzt mittig um die Farbe
@@ -67,7 +68,7 @@ with sync_playwright() as p:
     for x,y in ((.5,.85),(.4,.5),(.5,.22)): m.touchscreen.tap(r["x"]+x*r["width"],r["y"]+y*r["height"])
     m.click("[data-for=n] [data-do=done]"); m.evaluate("""()=>{const s=document.querySelector('.stage svg.plan'),t=s.querySelector('[data-track]'),q=t.getPointAtLength(t.getTotalLength()/2).matrixTransform(s.getScreenCTM());
       const f=(k,x,y)=>(k=='pointerdown'?t:s).dispatchEvent(new PointerEvent(k,{pointerId:9,pointerType:'touch',isPrimary:true,bubbles:true,clientX:x,clientY:y})); f('pointerdown',q.x,q.y); f('pointermove',q.x+12,q.y); f('pointermove',q.x+40,q.y); f('pointerup',q.x+40,q.y)}""")
-    p=runs(m)[0]["p"]; assert len(p)==4 and p[1][2]==0,p; m.click("text=Punkt löschen"); m.click("text=Plan speichern");       # Finger zieht die Linie selbst expect(m.locator(".plan .run")).to_have_count(1); assert m.locator(".plan .line").get_attribute("d").count("C")==2
+    p=runs(m)[0]["p"]; assert len(p)==4 and p[1][2]==1,p; m.click("text=Punkt löschen"); m.click("text=Plan speichern");       # Finger zieht die Linie selbst expect(m.locator(".plan .run")).to_have_count(1); assert m.locator(".plan .line").get_attribute("d").count("C")==2
     # Eigener Lageplan
     g.goto(URL+"/pistenplaene/1/lageplan"); g.set_input_files("[name=photo]","/photo.jpg"); g.click("text=Bild hochladen"); r=g.locator(".map"); r.click(position={"x":100,"y":100}); r.click(position={"x":200,"y":300}); expect(g.locator(".sign")).to_have_count(2)
     g.click("text=Lageplan speichern"); g.locator(".map .sign").nth(1).click(); expect(g.locator("h1")).to_have_text("Bahn 2")

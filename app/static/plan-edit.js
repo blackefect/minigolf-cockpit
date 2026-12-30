@@ -7,7 +7,7 @@ const FIELDS = ['name', 'text', 'ablegen', 'richtung', 'baelle', 'quelle'], COLO
 const INKS = { r: '#C8201A', b: '#1553C0', s: '#16201B' };
 
 let S = { runs: JSON.parse(el.runs.value), drawing: JSON.parse(el.drawing.value) };
-let cur = 0, point = -1, mode = 'e', fresh = [], hover = null, sketch = null, zoom = 1, mx = 500, my = H / 2, px = 1, stop = null;
+let cur = 0, point = -1, mode = 'e', fresh = [], hover = null, sketch = null, pen = 1, zoom = 1, mx = 500, my = H / 2, px = 1, stop = null;
 let past = [], future = [], lastKey = '', lastAt = 0, timer = null;
 const run = () => S.runs[cur], clamp = (v, a, b) => Math.min(Math.max(v, a), b), round = v => Math.round(v * 10) / 10;
 
@@ -89,14 +89,15 @@ function buttons() {
   const r = run(), inner = r && point > 0 && point < r.p.length - 1;
   $('[data-do=undo]').disabled = !past.length; $('[data-do=redo]').disabled = !future.length;
   $('[data-do=out]').disabled = $('[data-do=whole]').disabled = zoom === 1; $('[data-do=in]').disabled = zoom >= 10;
-  document.querySelectorAll('[data-for]').forEach(n => { n.hidden = n.dataset.for !== mode || (!r && mode === 'e'); }); $('#one-point').hidden = point < 0;
+  document.querySelectorAll('[data-for]').forEach(n => { n.hidden = n.dataset.for !== mode || (!r && mode === 'e'); });
   $('[data-do=back]').disabled = !fresh.length; $('[data-do=roll]').disabled = !r || mode === 'n'; $('[data-do=sketch]').disabled = $('[data-do=add]').disabled = mode === 'n' || mode === 's';
   $('[data-do=forth]').disabled = cur < 1; $('[data-do=behind]').disabled = cur >= S.runs.length - 1; $('[data-do=empty]').disabled = !S.drawing.length;
   $('.where').textContent = r ? (point < 0 ? `${r.p.length} Punkte` : `Punkt ${point + 1} von ${r.p.length}`) : '';
-  $('[data-do=remove]').disabled = !inner;
-  document.querySelectorAll('[name=corner]').forEach(q => { q.disabled = !inner; q.checked = !!inner && !!r.p[point][2] === (q.value === '1'); });
+  $('[data-do=remove]').hidden = !inner; $('[data-do=straight]').disabled = !r || r.p.length < 3;
+  document.querySelectorAll('[name=corner]').forEach(q => { q.checked = +q.value === (inner ? +!!r.p[point][2] : pen); });      // ohne Punkt: gilt für den nächsten
   $('.help').textContent = !r && mode !== 's' ? 'Lege mit „Neuer Lauf“ den ersten Lauf an. Seine Linie ziehst du dann zurecht.' : {
-    e: point < 0 ? 'Zieh die Linie oder ihre Punkte zurecht. Tippen auf die Linie setzt einen neuen Punkt.' : 'Bogen: Der Ball läuft rund durch den Punkt. Bande: Er prallt dort ab.',
+    e: inner ? 'Gerade: Der Ball läuft gerade bis zum Punkt und prallt dort ab. Bogen: Er läuft rund hindurch.'
+      : pen ? 'Zieh an der Linie: Sie knickt dort wie an einer Bande und bleibt dazwischen gerade.' : 'Zieh an der Linie: Sie läuft als Bogen durch den neuen Punkt.',
     n: 'Tippe der Reihe nach: Abschlag, jede Bande, Loch. ' + (HOLE ? 'Am Loch ist die Linie fertig.' : 'Zum Schluss „Fertig“.'),
     s: 'Zeichne frei mit Finger oder Maus, zum Beispiel Hindernisse auf einem Foto.' }[mode] ?? '';
 }
@@ -123,7 +124,7 @@ function insert(i, q) {
   const c = curves(run().p)[i];
   let best = at(c, .5);
   for (let t = .004; t < 1; t += .004) { const o = at(c, t); if (dist(o, q) < dist(best, q)) best = o; }
-  commit(); run().p.splice(i + 1, 0, [...best.map(round), 0]); point = i + 1; changed();
+  commit(); run().p.splice(i + 1, 0, [...best.map(round), pen]); point = i + 1; changed();
 }
 function pull(i, q) {                               // neuer Punkt auf der Linie, der gleich am Finger hängt
   insert(i, q);
@@ -214,7 +215,7 @@ const actions = {
   undo: () => step(past, future), redo: () => step(future, past),
   in: () => zoomTo(zoom * 1.6), out: () => zoomTo(zoom / 1.6), whole: () => zoomTo(1),
   prev: () => { const n = run().p.length; point = (Math.max(point, 0) + n - 1) % n; draw(); buttons(); }, next: () => { point = (point + 1) % run().p.length; draw(); buttons(); },
-  remove: removePoint,
+  remove: removePoint, straight: () => { commit(); const p = run().p; run().p = [p[0], p.at(-1)]; point = -1; changed(); draw(); buttons(); },
   fresh: () => setMode('n'), sketch: () => setMode('s'), done: () => setMode('e'), cancel: () => { fresh = []; setMode('e'); }, back: () => { fresh.pop(); draw(); buttons(); },
   copy: () => { commit(); S.runs.splice(cur + 1, 0, { ...structuredClone(run()), name: (run().name + ' (Kopie)').slice(0, 80), farbe: free() }); cur++; point = -1; changed(); refresh(); },
   forth: () => swap(-1), behind: () => swap(1),
@@ -236,7 +237,11 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-do]'
 form.addEventListener('change', e => {
   const { name, value } = e.target;
   if (name === 'run') { if (mode === 'n') setMode('e'); stop?.(); cur = +value; point = -1; refresh(); $(`[name=run][value="${cur}"]`).focus(); }
-  else if (name === 'corner') { commit(); run().p[point][2] = +value; changed(); draw(); buttons(); }
+  else if (name === 'corner') {
+    pen = +value;
+    if (point > 0 && point < run().p.length - 1) { commit(); run().p[point][2] = pen; changed(); draw(); }
+    buttons();
+  }
   else if (name === 'r_farbe') { commit(); run().farbe = value; changed(); refresh(); }
   else if (name === 'r_zeigen') { commit(); run().zeigen = e.target.checked; changed(); buttons(); }
 });
