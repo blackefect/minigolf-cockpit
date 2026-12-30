@@ -3,7 +3,7 @@
 {% block content %}<form method="post" class="stack"><section class="card"><div class="form">
   {{ ui.field('name', 'Name', f.name if f else c.name, required=true, maxlength=80, placeholder='Zum Beispiel Godesberg') }}
   {{ ui.field('place', 'Ort', f.place if f else c.place, maxlength=80) }}
-  {{ ui.select('system', 'Art', SYSTEMS.items(), f.system if f else c.system, hint='Bei Beton bekommt jede Bahn gleich ihre Grafik nach der Norm. Bei Miniaturgolf und Cobigolf wählst du sie danach aus, weil die Reihenfolge frei ist.') }}
+  {{ ui.select('system', 'Art', SYSTEMS.items(), f.system if f else c.system, hint='Bei Beton bekommt jede Bahn gleich ihre Grafik nach der Norm. Bei Miniaturgolf, Filz und Cobigolf wählst du sie danach aus, weil die Reihenfolge frei ist.') }}
   {{ ui.field('count', 'Zahl der Bahnen', f.count if f else (lanes|length or 18), type='number', required=true, min=1, max=MAX_LANES) }}
   {% if cid %}{{ ui.field('notes', 'Notizen zur Anlage', f.notes if f else c.notes, rows=3, maxlength=4000) }}{{ ui.field('source', 'Quellen und Copyright', f.source if f else c.source, rows=2, maxlength=4000, hint='Steht klein am Ende der Seite und im PDF') }}{% endif %}</div></section>
 {% if lanes %}<section class="card"><h2>Namen der Bahnen</h2><p class="muted">Freiwillig. Ohne Namen steht dort nur die Nummer.</p><div class="names">{% for b in lanes %}{{ ui.field('lane_%d'|format(b.nr), 'Bahn %d'|format(b.nr), f.get('lane_%d'|format(b.nr), '') if f else b.name, required=none, maxlength=60) }}{% endfor %}</div></section>{% endif %}

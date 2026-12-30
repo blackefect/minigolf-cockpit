@@ -1,4 +1,4 @@
-"""Zeichnet die Bahngrafiken: python3 tools/bahnen.py. Hier stehen die 18 Betonbahnen, in miniaturgolf.py die 30 Miniaturgolfbahnen.
+"""Zeichnet die Bahngrafiken: python3 tools/bahnen.py. Hier stehen die 18 Betonbahnen, in miniaturgolf.py die 30 Miniaturgolfbahnen, in filz.py die 32 Filzbahnen.
 Form und Maße nach den Normungsbestimmungen für Beton (DMV S 11, Stand 01/2026), eigene Zeichnung.
 Ergebnis: app/static/bahnen/<System>/NN.svg, spiegelbildlich NNm.svg (nur wo die Norm es erlaubt), dazu Maße, Abschlag und Loch in app/pistenplaene/bahnen.json.
 Einheit hier: Zentimeter, y nach unten, der Abschlag liegt links. Zeichenfläche in der App: 1000 breit."""
@@ -285,14 +285,15 @@ def render(b, flip):
 
 
 if __name__ == "__main__":
+    import filz
     import miniaturgolf
     file = ROOT / "pistenplaene/bahnen.json"
     known = {k: v for k, v in json.loads(file.read_text(encoding="utf-8")).items() if k.startswith("cobigolf/")}
     beton = {f"{nr:02}": (f"Beton Bahn {nr}", b) for nr, b in lanes().items()}
-    for system, drawn, mirror in (("beton", beton, MIRROR), ("miniaturgolf", miniaturgolf.lanes(), miniaturgolf.MIRROR)):
+    for system, drawn, mirror in (("beton", beton, MIRROR), ("miniaturgolf", miniaturgolf.lanes(), miniaturgolf.MIRROR), ("filz", filz.lanes(), filz.MIRROR)):
         (ROOT / f"static/bahnen/{system}").mkdir(exist_ok=True)
         for nr, (name, b) in drawn.items():
-            for flip in (False, True)[:2 if nr.isdigit() and int(nr) in mirror else 1]:
+            for flip in (False, True)[:2 if int(nr[:2]) in mirror else 1]:
                 key = f"{system}/{nr}{'m' if flip else ''}"
                 svg, h, tee, hole, way = render(b, flip)
                 (ROOT / f"static/bahnen/{key}.svg").write_text(svg, encoding="utf-8")

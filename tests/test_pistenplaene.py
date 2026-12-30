@@ -53,7 +53,7 @@ def save(b, nr=1, version=1, runs=(), **data):
 
 
 def test_runs(admin, sql):
-    course(admin, system="filz")            # ohne Bahngrafik: Zeichenfläche 1000 × 2000
+    course(admin, system="andere")          # ohne Bahngrafik: Zeichenfläche 1000 × 2000
     t = save(admin, 2, 1, [run(), run(name="<i>Zwei", farbe="#007fd0", zeigen=False)], notes="Ball 1\r\nBande")
     assert "Bahn 2 gespeichert" in t and "Ball 1\nBande" in t and "von Ada Admin" in t and "&lt;i&gt;Zwei" in t and "Schläger" in t
     assert t.count('class="run"') == 1                                                     # der zweite ist ausgeblendet
@@ -205,7 +205,7 @@ def test_arts_page(admin, sql):
     admin.post(url, 400, **seen(), art_5=M + "01", art_6="../x")
     assert arts() == before
     # Knopf nur, wo es Grafiken gibt
-    assert "Grafiken wählen" in admin.get(P + "/1") and "Grafiken wählen" not in course(admin, name="F", system="filz")
+    assert "Grafiken wählen" in admin.get(P + "/1") and "Grafiken wählen" not in course(admin, name="F", system="andere")
 
 
 def test_every_art_works(admin, sql):
@@ -214,7 +214,9 @@ def test_every_art_works(admin, sql):
     static = Path(plan.__file__).parent.parent / "static"
     assert len([k for k in plan.ARTS if k.startswith("beton/") and k[-1] != "m"]) == 18 == len([k for k in plan.ARTS if k.startswith("cobigolf/")])
     assert {k for k in plan.ARTS if k.startswith("miniaturgolf/") and k[-1].isdigit()} == {f"miniaturgolf/{n:02}" for n in range(1, 31)}
-    assert {k for k in plan.ARTS if k[-1] == "m"} == {f"beton/{n:02}m" for n in (4, 5, 9, 11, 12, 13, 14, 16)} | {f"miniaturgolf/{n:02}m" for n in (1, 2, 3, 5, 11, 12, 18, 19, 29)}
+    assert {k for k in plan.ARTS if k[-1] == "m"} == {f"beton/{n:02}m" for n in (4, 5, 9, 11, 12, 13, 14, 16)} | {f"miniaturgolf/{n:02}m" for n in (1, 2, 3, 5, 11, 12, 18, 19, 29)} \
+        | {f"filz/{k}m" for k in ("03", "05", "10", "10b", "11", "11b", "15", "17", "17o", "20", "22")}
+    assert {k for k in plan.ARTS if k.startswith("filz/") and k[-1].isdigit()} == {f"filz/{n:02}" for n in range(1, 33)}
     doc = FPDF()
     doc.add_page()
     for key, a in plan.ARTS.items():

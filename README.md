@@ -36,12 +36,12 @@ Wer in der Benutzerverwaltung bearbeiten darf, kann fremde Passwörter neu setze
 
 Eine Anlage hat 1 bis 36 Bahnen, und jede Bahn hat genau einen Plan, den alle gemeinsam nutzen. Auf der Grafik der Bahn liegen beliebig viele **Läufe** (Linie, Farbe, Beschreibung, Bälle, Richtung, Ablegen, eigene Angaben), dazu Hinweise.
 
-- **Grafik**: Bei Beton bekommt jede Bahn von 1 bis 18 gleich ihre Normbahn. Wo die Norm es erlaubt, lässt sie sich spiegeln. Bei Miniaturgolf (alle 30 Normbahnen) und Cobigolf wählt man die Grafiken nach dem Anlegen auf einer Seite für alle Bahnen aus, weil die Reihenfolge frei ist. Für Filz gibt es bisher nur die einfache Bahnform. Ein eigenes Foto geht immer.
+- **Grafik**: Bei Beton bekommt jede Bahn von 1 bis 18 gleich ihre Normbahn. Wo die Norm es erlaubt, lässt sie sich spiegeln. Bei Miniaturgolf (alle 30 Normbahnen), Filz (alle 32) und Cobigolf wählt man die Grafiken nach dem Anlegen auf einer Seite für alle Bahnen aus, weil die Reihenfolge frei ist. Ein eigenes Foto geht immer.
 - **Fassungen**: Jedes Speichern bleibt erhalten (die letzten 50 je Bahn) und lässt sich zurückholen.
 - **Lageplan**: eigenes Bild, auf dem die Bahnnummern liegen.
 - **PDF**: der ganze Plan zum Drucken, erzeugt auf dem Server.
 
-Aufbau: `plan.py` prüft und rechnet, `pdf.py` zeichnet das PDF, `static/plan-*.js` die Bedienung im Browser. Beton- und Miniaturgolfbahnen zeichnet `python3 tools/bahnen.py` nach den Normungsbestimmungen S 11 und S 12 des DMV; Maße, Abschlag und Loch stehen in `bahnen.json`. Editor und Cobigolf-Grafiken stammen aus [cobigolf-pistenplan](https://github.com/blackefect/cobigolf-pistenplan). Die Kurven rechnen Python und JavaScript getrennt; ein Browsertest vergleicht beide. Fotos werden verkleinert, von Metadaten befreit und in der Datenbank gespeichert. Die Schrift Nunito steht unter der SIL Open Font License (`app/pistenplaene/fonts/`).
+Aufbau: `plan.py` prüft und rechnet, `pdf.py` zeichnet das PDF, `static/plan-*.js` die Bedienung im Browser. Beton-, Miniaturgolf- und Filzbahnen zeichnet `python3 tools/bahnen.py` nach den Normungsbestimmungen S 11, S 12 und S 13 des DMV; Maße, Abschlag und Loch stehen in `bahnen.json`. Editor und Cobigolf-Grafiken stammen aus [cobigolf-pistenplan](https://github.com/blackefect/cobigolf-pistenplan). Die Kurven rechnen Python und JavaScript getrennt; ein Browsertest vergleicht beide. Fotos werden verkleinert, von Metadaten befreit und in der Datenbank gespeichert. Die Schrift Nunito steht unter der SIL Open Font License (`app/pistenplaene/fonts/`).
 
 ## Neues Modul
 

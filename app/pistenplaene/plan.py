@@ -23,7 +23,7 @@ TEXTS = ("text", "ablegen", "richtung", "baelle", "quelle")
 MAX_PIXELS = 60_000_000
 SHAPE = {"name": "Einfache Bahnform", "height": 2000, "tee": [500, 1770], "hole": [500, 480], "way": [], "ring": False}
 
-# Mitgelieferte Bahngrafiken: Schlüssel → {name, height, tee, hole, way, ring}. Beton und Miniaturgolf zeichnet tools/bahnen.py nach der Norm.
+# Mitgelieferte Bahngrafiken: Schlüssel → {name, height, tee, hole, way, ring}. Beton, Miniaturgolf und Filz zeichnet tools/bahnen.py nach der Norm.
 ARTS = json.loads((Path(__file__).parent / "bahnen.json").read_text(encoding="utf-8"))
 
 
