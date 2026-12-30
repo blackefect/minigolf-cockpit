@@ -1,0 +1,4 @@
+{% import 'ui.html' as ui %}
+{# Pistenpläne einer Anlage als Liste #}
+{% macro plan_list(plans) %}<div class="card flush"><ul class="list">{% for c in plans %}<li><a href="{{ url_for('pistenplaene.course', cid=c.id) }}"><span><b>{{ c.label }}</b>{% if c.name %}<span class="muted small">{{ c.system_name }}</span>{% endif %}</span>
+  {{ ui.badge('%d von %d Bahnen mit Plan'|format(c.filled, c.lanes), 'good' if c.filled == c.lanes else '') }}</a></li>{% endfor %}</ul></div>{% endmacro %}

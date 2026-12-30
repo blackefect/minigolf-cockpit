@@ -186,7 +186,7 @@ class Book(FPDF):
         self.cell(40, 4, f"Seite {self.page_no()} von {{nb}}", align="R")
 
 
-def build(course, system, lanes, images, now):
+def build(course, lanes, images, now):
     """course und lanes wie auf der Seite (mit height, file, ...), images(id) liefert ein Foto."""
     with BUSY:
         pdf = Book(format="A4")
@@ -195,7 +195,7 @@ def build(course, system, lanes, images, now):
         pdf.c_margin = 0
         for style, weight in (("", 400), ("B", 700)):
             pdf.add_font("Nunito", style, HERE / f"fonts/nunito-latin-{weight}-normal.ttf")
-        title = plain(course["name"])
+        title = plain(course["title"])
         pdf.set_title(title)
         pdf.footer_text = f"{title}, Stand {now:%d.%m.%Y}"
         links = {b["nr"]: pdf.add_link() for b in lanes}
@@ -210,7 +210,7 @@ def build(course, system, lanes, images, now):
         pdf.set_text_color(255, 255, 255)
         pdf.text(LEFT, 15, title)
         pdf.set_font("Nunito", "", 10.5)
-        pdf.text(LEFT, 23, plain(" · ".join(t for t in (course["place"], system, f"{len(lanes)} Bahnen", f"Stand {now:%d.%m.%Y}") if t)))
+        pdf.text(LEFT, 23, plain(" · ".join(t for t in (course["details"], f"{len(lanes)} Bahnen", f"Stand {now:%d.%m.%Y}") if t)))
         m = plan.course_map(course, lanes)
         if m:
             pdf.add_page()              # Seite 1 mit dem Verzeichnis entsteht zuletzt

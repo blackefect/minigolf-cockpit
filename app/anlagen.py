@@ -1,0 +1,75 @@
+"""Modul Anlagen: die Minigolfanlagen mit Ort und Kontakt. Andere Module verknüpfen ihre Daten über venues.id, zuerst die Pistenpläne."""
+import re
+
+from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+
+from app import db
+from app.access import can, requires
+from app.accounts import Invalid, clean_name
+from app.pistenplaene import plans_of
+
+bp = Blueprint("anlagen", __name__, url_prefix="/anlagen")
+
+EMPTY = {"name": "", "place": "", "address": "", "website": "", "notes": ""}
+
+
+def load(vid):
+    return db.row("SELECT * FROM venues WHERE id = %s", (vid,)) or abort(404)
+
+
+def clean_website(text):
+    text = (text or "").strip()
+    if text and "://" not in text:
+        text = "https://" + text
+    if text and (len(text) > 300 or not re.fullmatch(r"https?://[^\s/?#]+\.[^\s]+", text, re.IGNORECASE)):
+        raise Invalid("Die Website sieht nicht richtig aus. Beispiel: www.minigolf-godesberg.de")
+    return re.sub(r"^https?", lambda m: m[0].lower(), text, flags=re.IGNORECASE)
+
+
+@bp.get("/")
+@requires("anlagen")
+def index():
+    found = db.rows("SELECT v.*, (SELECT count(*) FROM courses WHERE venue_id = v.id) AS plans FROM venues v ORDER BY lower(v.name), lower(v.place)")
+    return render_template("anlagen/index.html", venues=found)
+
+
+@bp.get("/<int:vid>")
+@requires("anlagen")
+def venue(vid):
+    return render_template("anlagen/venue.html", v=load(vid), plans=plans_of(vid) if can("pistenplaene") else [])
+
+
+@bp.route("/neu", methods=["GET", "POST"], defaults={"vid": None})
+@bp.route("/<int:vid>/bearbeiten", methods=["GET", "POST"])
+@requires("anlagen")
+def edit(vid):
+    if not can("anlagen", "bearbeiten" if vid else "anlegen"):
+        abort(403)
+    v, f = load(vid) if vid else EMPTY, request.form
+    if request.method == "POST":
+        try:
+            new = {"name": clean_name(f.get("name")), "website": clean_website(f.get("website")), "notes": f.get("notes", "").replace("\r\n", "\n").strip()[:4000],
+                   "place": " ".join(f.get("place", "").split())[:80], "address": " ".join(f.get("address", "").split())[:200]}
+            if db.value("SELECT id FROM venues WHERE lower(name) = lower(%s) AND lower(place) = lower(%s) AND id IS DISTINCT FROM %s", (new["name"], new["place"], vid)):
+                raise Invalid("Diese Anlage gibt es schon. Gleiche Namen gehen nur mit verschiedenen Orten.")
+            if vid:
+                db.run("UPDATE venues SET name = %(name)s, place = %(place)s, address = %(address)s, website = %(website)s, notes = %(notes)s WHERE id = %(id)s", {**new, "id": vid})
+            else:
+                vid = db.value("INSERT INTO venues (name, place, address, website, notes) VALUES (%(name)s, %(place)s, %(address)s, %(website)s, %(notes)s) RETURNING id", new)
+            flash(f"Anlage „{new['name']}“ gespeichert.", "ok")
+            return redirect(url_for(".venue", vid=vid))
+        except Invalid as e:
+            flash(str(e), "error")
+    return render_template("anlagen/edit.html", v=v, vid=vid, f=f, plans=db.value("SELECT count(*) FROM courses WHERE venue_id = %s", (vid,)))
+
+
+@bp.post("/<int:vid>/loeschen")
+@requires("anlagen", "loeschen")
+def delete(vid):
+    v = load(vid)
+    if db.value("SELECT EXISTS (SELECT 1 FROM courses WHERE venue_id = %s)", (vid,)):
+        flash("Zu dieser Anlage gibt es noch Pistenpläne. Lösche sie zuerst oder ordne sie einer anderen Anlage zu.", "error")
+        return redirect(url_for(".venue", vid=vid))
+    db.run("DELETE FROM venues WHERE id = %s", (vid,))
+    flash(f"Anlage „{v['name']}“ gelöscht.", "ok")
+    return redirect(url_for(".index"))

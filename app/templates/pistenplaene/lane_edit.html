@@ -1,6 +1,6 @@
-{% extends 'base.html' %}{% from 'pistenplaene/_plan.html' import plan, spots with context %}{% block title %}Bahn {{ b.nr }} bearbeiten · {{ c.name }}{% endblock %}
+{% extends 'base.html' %}{% from 'pistenplaene/_plan.html' import plan, spots with context %}{% block title %}Bahn {{ b.nr }} bearbeiten · {{ c.title }}{% endblock %}
 {% macro act(label, do, kind='') %}{{ ui.button(label, kind, type='button', **dict({'data-do': do}, **kwargs)) }}{% endmacro %}
-{% block top %}{{ ui.crumbs([('Pistenpläne', url_for('.index')), (c.name, url_for('.course', cid=c.id)), ('Bahn %d'|format(b.nr), url_for('.lane', cid=c.id, nr=b.nr))]) }}{% call ui.head('Bahn %d bearbeiten'|format(b.nr), b.name) %}{{ ui.link('Fassungen', url_for('.versions', cid=c.id, nr=b.nr)) }}{% endcall %}{% endblock %}
+{% block top %}{{ ui.crumbs([('Pistenpläne', url_for('.index')), (c.title, url_for('.course', cid=c.id)), ('Bahn %d'|format(b.nr), url_for('.lane', cid=c.id, nr=b.nr))]) }}{% call ui.head('Bahn %d bearbeiten'|format(b.nr), b.name) %}{{ ui.link('Fassungen', url_for('.versions', cid=c.id, nr=b.nr)) }}{% endcall %}{% endblock %}
 {% block content %}<div class="note warn draft" hidden><p><span></span></p><div class="row">{{ act('Entwurf laden', 'load') }}{{ act('Entwurf verwerfen', 'discard') }}</div></div>
 <noscript><p class="note warn">Zum Bearbeiten der Läufe muss JavaScript eingeschaltet sein. Hinweise, Grafik und Foto gehen auch ohne.</p></noscript>
 <form method="post" class="stack" id="plan-form" autocomplete="off"{% if request.method == 'POST' %} data-dirty{% endif %}>

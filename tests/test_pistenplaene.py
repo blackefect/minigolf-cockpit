@@ -1,5 +1,7 @@
+import html
 import io
 import json
+import re
 from pathlib import Path
 
 from conftest import ORIGIN
@@ -10,8 +12,14 @@ P = "/pistenplaene"
 LINE = [{"t": "l", "c": "r", "p": [[400, 1700], [700, 1000], [500, 480]]}]
 
 
-def course(admin, **extra):
-    return admin.post(P + "/neu", **{"name": "Godesberg", "place": "Bonn", "system": "beton", "count": "18", **extra})
+def venue(b, name="Godesberg", place="Bonn"):
+    """Anlage anlegen, falls es sie noch nicht gibt; liefert die ID."""
+    b.post("/anlagen/neu", name=name, place=place)
+    return re.search(rf'<option value="(\d+)"[^>]*>{re.escape(html.escape(f"{name}, {place}"))}</option>', b.get(P + "/neu"))[1]
+
+
+def course(b, venue_name="Godesberg", **extra):
+    return b.post(P + "/neu", **{"venue": venue(b, venue_name), "system": "beton", "count": "18", **extra})
 
 
 def image(size=(3000, 4000), fmt="JPEG", mode="RGB", **save):
@@ -28,12 +36,12 @@ def upload(b, data, nr=1, status=200, name="foto.jpg"):
 
 def test_course(admin, sql):
     t = course(admin)
-    assert "Bonn · Beton" in t and t.count("Noch kein Plan") == 18
+    assert "Godesberg · Beton</h1>" in t and "<p>Bonn</p>" in t and t.count("Noch kein Plan") == 18
     assert "0 von 18 Bahnen mit Plan" in admin.get(P + "/")
-    for bad in ({"name": " "}, {"system": "x"}, {"count": "0"}, {"count": "37"}, {"count": "abc"}):
+    for bad in ({"venue": "99"}, {"venue": ""}, {"system": "x"}, {"count": "0"}, {"count": "37"}, {"count": "abc"}):
         assert 'class="note error"' in course(admin, **bad), bad
     assert sql("SELECT count(*) AS n FROM courses")[0]["n"] == 1
-    form = {"name": "Godesberg", "system": "beton"}
+    form = {"venue": "1", "system": "beton"}
     t = admin.post(P + "/1/bearbeiten", count="20", lane_1="<i>Blitz</i>", **form)
     assert "&lt;i&gt;Blitz" in t and "Bahn 20" in t
     admin.post(P + "/1/bahn/20/bearbeiten", version="1", notes="Weicher Ball")
@@ -144,7 +152,7 @@ def test_own_map(admin, sql):
 def test_lane_art(admin, sql):
     t = course(admin)
     assert t.count("bahnen/beton/") == 18 and "beton/18.svg" in t
-    assert "<image" not in course(admin, name="Eternit", system="miniaturgolf") and "<image" not in course(admin, name="Cobi", system="cobigolf")
+    assert "<image" not in course(admin, "Eternit", system="miniaturgolf") and "<image" not in course(admin, "Cobi", system="cobigolf")
     assert "Kastenpass" in admin.get(P + "/3/bahn/1/bearbeiten") and "Beton Bahn 5" not in admin.get(P + "/3/bahn/1/bearbeiten")
     t = admin.get(P + "/2/bahn/3/bearbeiten")                                                # freie Reihenfolge: je Bahn wählen
     assert "Salto (Normbahn 2)" in t and "Beton Bahn" not in t
@@ -169,15 +177,15 @@ def test_lane_art(admin, sql):
     assert "beton/06.svg" not in upload(admin, image((400, 400)), 6)
     assert "beton/06.svg" in admin.post(P + "/1/bahn/6/foto", remove="1")
     # Andere Art der Anlage: neue Grafiken nur für Bahnen ohne Linien
-    admin.post(P + "/1/bearbeiten", name="G", system="filz", count="18")
+    admin.post(P + "/1/bearbeiten", venue="1", system="filz", count="18")
     assert {r["nr"]: r["art"] for r in sql("SELECT nr, art FROM lanes WHERE course_id = 1 AND art IS NOT NULL")} == {5: "beton/04"}
     # Mehr Bahnen: die neuen bekommen ihre Grafik
-    course(admin, name="Klein", count="3")
-    assert admin.post(P + "/4/bearbeiten", name="Klein", system="beton", count="5").count("bahnen/beton/") == 5
+    course(admin, "Klein", count="3")
+    assert admin.post(P + "/4/bearbeiten", venue="4", system="beton", count="5").count("bahnen/beton/") == 5
 
 
 def test_arts_page(admin, sql):
-    t = course(admin, name="Eternit", system="miniaturgolf", count="6")                       # freie Reihenfolge: gleich zur Auswahl
+    t = course(admin, "Eternit", system="miniaturgolf", count="6")                       # freie Reihenfolge: gleich zur Auswahl
     assert "Wähle jetzt die Grafiken" in t and t.count("<select") == 6 and "Salto (Normbahn 2)" in t and "Beton Bahn" not in t
     seen = lambda: {f"seen_{r['nr']}": f"{r['version']} {r['art'] or ''}" for r in sql("SELECT nr, version, art FROM lanes WHERE course_id = 1")}
     arts = lambda: {r["nr"]: r["art"] for r in sql("SELECT nr, art FROM lanes WHERE course_id = 1")}
@@ -205,7 +213,7 @@ def test_arts_page(admin, sql):
     admin.post(url, 400, **seen(), art_5=M + "01", art_6="../x")
     assert arts() == before
     # Knopf nur, wo es Grafiken gibt
-    assert "Grafiken wählen" in admin.get(P + "/1") and "Grafiken wählen" not in course(admin, name="F", system="andere")
+    assert "Grafiken wählen" in admin.get(P + "/1") and "Grafiken wählen" not in course(admin, "F", system="andere")
 
 
 def test_every_art_works(admin, sql):
@@ -236,7 +244,7 @@ def test_save_name_and_next(admin, sql):
 
 def test_pdf_with_difficult_content(admin, sql):
     from pypdf import PdfReader
-    course(admin, name="Größe → ✓ 日本", count="5")
+    course(admin, "Größe → ✓ 日本", name="✓ 日本", count="5")
     long = "Sehr langer Text mit vielen Wörtern. " * 100
     save(admin, 1, 1, [run(text=long), run(baelle=long, zeigen=False)], notes=long, drawing='[{"t":"f","c":"s","p":[[1,2],[300,400]]},{"t":"p","c":"r","p":[[5,5]]}]')
     save(admin, 2, 1, [run(text="X" * 900, p=[[500, 500, 1], [500, 500, 1]])])
@@ -257,7 +265,7 @@ def test_migration_keeps_old_plans(app, sql):
         sql((db.MIGRATIONS / name).read_text(encoding="utf-8"))
     sql("CREATE TABLE migrations (name text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now())")
     sql("INSERT INTO migrations (name) VALUES ('001_basis.sql'), ('002_pistenplaene.sql')")
-    sql("INSERT INTO courses (name, system) VALUES ('Alt', 'beton')")
+    sql("INSERT INTO courses (name, place, system) VALUES ('Alt', 'Bonn', 'beton'), ('Neu', '', 'filz'), ('ALT', 'bonn', 'filz')")
     old = [{"t": "f", "c": "s", "p": [[1, 2], [3, 4]]}, *LINE, {"t": "p", "c": "b", "p": [[7, 8]]}, {**LINE[0], "c": "b"}]
     sql("INSERT INTO lanes (course_id, nr, notes, drawing, photo, thumb, height, version) VALUES (1, 1, 'n', %s, 'foto', 'klein', 1500, 3), (1, 2, '', '[]', NULL, NULL, 2000, 1), (1, 3, '', '[{\"t\":\"f\",\"c\":\"s\",\"p\":[[1,2],[3,4]]}]', NULL, NULL, 2000, 2)", json.dumps(old))
     with app.extensions["pool"].connection() as c:
@@ -270,13 +278,17 @@ def test_migration_keeps_old_plans(app, sql):
     assert a[1]["runs"] == [] and a[1]["image_id"] is None
     assert [r["art"] for r in a] == [None, "beton/02", None]                                # was auf der einfachen Form gezeichnet ist, bleibt dort
     assert [(v["nr"], v["notes"]) for v in sql("SELECT nr, notes FROM lane_versions ORDER BY nr")] == [(1, "n"), (3, "")]
+    # Aus jeder Anlage mit Plan wird eine Anlage und ein Plan; gleicher Name und Ort ist dieselbe Anlage
+    assert [(v["name"], v["place"]) for v in sql("SELECT * FROM venues ORDER BY id")] == [("Alt", "Bonn"), ("Neu", "")]
+    assert [(c["id"], c["venue_id"], c["name"]) for c in sql("SELECT * FROM courses ORDER BY id")] == [(1, 1, ""), (2, 2, ""), (3, 1, "")]
+    assert sql("SELECT module, role_id FROM group_roles ORDER BY module") == [{"module": "anlagen", "role_id": 1}, {"module": "pistenplaene", "role_id": 1}]
 
 
 def test_rights(admin, make, browser, sql):
     course(admin)
     upload(admin, image((400, 400)))
     b, uid = make("bob")
-    edit = {"name": "X", "system": "beton", "count": "18"}
+    edit = {"venue": "1", "system": "beton", "count": "18"}
     img = f"/bild/{sql('SELECT id FROM plan_images')[0]['id']}"
     for p in ("/", "/1", "/1/bahn/1", "/1/pdf", img):
         b.get(P + p, 403)
@@ -284,7 +296,7 @@ def test_rights(admin, make, browser, sql):
     gid = group(admin, sql, "G", [uid], pistenplaene="Lesen")
     for p in ("/", "/1", "/1/bahn/1", img):
         r = b.c.get(P + p)
-        assert r.status_code == 200 and b"earbeiten" not in r.data and b"Anlage anlegen" not in r.data
+        assert r.status_code == 200 and b"earbeiten" not in r.data and b"Pistenplan anlegen" not in r.data and b"/anlagen/" not in r.data
     assert b.c.get(P + "/1/pdf").data.startswith(b"%PDF")
     for p in ("/neu", "/1/bahn/1/fassungen", "/1/lageplan"):
         b.get(P + p, 403)

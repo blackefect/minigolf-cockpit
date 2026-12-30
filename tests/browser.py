@@ -21,12 +21,13 @@ with sync_playwright() as p:
     expect(g.locator(".note.ok")).to_contain_text("angelegt")
     c2,b=ctx(); b.goto(URL); b.fill("[name=ident]","bob"); b.fill("[name=password]",start); b.click("main button"); expect(b.locator(".note.warn")).to_be_visible()
     b.fill("[name=current]",start); b.fill("[name=password]",PW); b.fill("[name=repeat]",PW); b.click("main button"); expect(b.locator("h1")).to_have_text("Hallo Bob Beispiel")
-    b.click(".modules a"); expect(b.locator("h1")).to_have_text("Pistenpläne"); b.go_back(); expect(b.locator("h1")).to_have_text("Hallo Bob Beispiel"); expect(b.locator("text=Verwaltung")).to_have_count(0)
+    b.click(".modules a >> text=Pistenpläne"); expect(b.locator("h1")).to_have_text("Pistenpläne"); b.go_back(); expect(b.locator("h1")).to_have_text("Hallo Bob Beispiel"); expect(b.locator("text=Verwaltung")).to_have_count(0)
     g.click(".tabs >> text=Gruppen"); g.click("text=Gruppe anlegen"); g.fill("[name=name]","Vorstand"); g.select_option("[name=role_benutzer]",label="Lesen – Nur ansehen"); g.check("text=Bob Beispiel"); g.click("text=Gruppe speichern")
     b.reload(); expect(b.locator("text=Verwaltung")).to_be_visible()
     g.click("text=Vorstand >> nth=-1"); g.click("summary"); expect(g.locator("button:has-text('Endgültig')")).to_be_visible()
-    # Pistenplan: Anlage anlegen, mit Mausziehen zeichnen, speichern, ansehen
-    g.goto(URL+"/pistenplaene/"); g.click("text=Anlage anlegen"); g.fill("[name=name]","Godesberg"); g.fill("[name=place]","Bonn"); g.click("button:has-text('Anlage anlegen')"); expect(g.locator(".tiles li")).to_have_count(18)
+    # Anlage anlegen, mit einem Pistenplan verknüpfen, mit Mausziehen zeichnen, speichern, ansehen
+    g.goto(URL+"/pistenplaene/"); g.click("text=Pistenplan anlegen"); g.click("text=Anlage anlegen"); g.fill("[name=name]","Godesberg"); g.fill("[name=place]","Bonn"); g.fill("[name=website]","www.example.org"); g.fill("[name=notes]","Täglich ab 11 Uhr"); g.click("button:has-text('Anlage anlegen')"); expect(g.locator("h1")).to_have_text("Godesberg")
+    g.click("text=Pistenplan anlegen"); expect(g.locator("[name=venue] option:checked")).to_have_text("Godesberg, Bonn"); g.click("button:has-text('Pistenplan anlegen')"); expect(g.locator(".tiles li")).to_have_count(18)
     g.click("text=Bahn 1 >> nth=0"); g.click("text=Plan bearbeiten"); area=g.locator(".stage svg.plan")
     def drag(q,*pts):
         q.locator(".stage svg.plan").scroll_into_view_if_needed(); r=q.locator(".stage svg.plan").bounding_box(); v=[float(x) for x in q.locator(".stage svg.plan").get_attribute("viewBox").split()]
@@ -36,11 +37,12 @@ with sync_playwright() as p:
     expect(area.locator("image")).to_have_attribute("href",re.compile("beton/01.svg")); T,L=[43.6,112.2],[879.6,112.2]                         # Grafik der Bahn ist gleich da
     g.click("text=+ Neuer Lauf"); expect(area.locator("[data-point]")).to_have_count(2); p=runs(g)[0]["p"]; assert p==[T+[1],L+[1]],p
     drag(g,(250,112),(250,80)); p=runs(g)[0]["p"]; assert len(p)==3 and p[1][2]==0 and abs(p[1][0]-250)<4 and abs(p[1][1]-80)<4,p                 # auf die Linie: Punkt setzen und ziehen
-    area.locator("[data-mid='1']").click(); assert len(runs(g)[0]["p"])==4,runs(g); g.click("text=Punkt löschen"); assert len(runs(g)[0]["p"])==3
+    expect(area.locator(".knob")).to_have_count(3); drag(g,area.locator("[data-track='1']").evaluate("n=>{const q=n.getPointAtLength(n.getTotalLength()/2);return [q.x,q.y]}")); assert len(runs(g)[0]["p"])==4,runs(g); g.click("text=Punkt löschen"); assert len(runs(g)[0]["p"])==3
     area.locator("[data-point='1']").click(); g.get_by_label("Bande").check(); assert runs(g)[0]["p"][1][2]==1
     area.focus(); g.keyboard.press("Shift+ArrowLeft"); assert abs(runs(g)[0]["p"][1][0]-p[1][0]+10)<.2
     drag(g,L,(860,150)); drag(g,runs(g)[0]["p"][2][:2],(876,115)); assert runs(g)[0]["p"][2]==L+[1],runs(g)                                      # rastet im Loch ein
-    g.click("text=+ Neuer Lauf"); assert [r["farbe"] for r in runs(g)]==["#1C9412","#007FD0"]; expect(g.get_by_label("Grün",exact=True)).to_be_disabled()
+    ring=g.locator(".colors :checked + span"); off=ring.evaluate("n=>{const a=n.getBoundingClientRect(),b=n.querySelector('circle').getBoundingClientRect();return [a.x+a.width/2-b.x-b.width/2,a.y+a.height/2-b.y-b.height/2,a.width-a.height]}"); assert all(abs(v)<.3 for v in off),off     # Kreis sitzt mittig um die Farbe
+    ring.locator("xpath=ancestor::fieldset").screenshot(path=f"/out/{ENG}-farben.png"); g.click("text=+ Neuer Lauf"); assert [r["farbe"] for r in runs(g)]==["#1C9412","#007FD0"]; expect(g.get_by_label("Grün",exact=True)).to_be_disabled()
     g.click("text=Neu zeichnen"); drag(g,(45,112)); g.click("text=Abbrechen >> nth=0"); assert len(runs(g)[1]["p"])==2
     g.click("text=Neu zeichnen"); [drag(g,q) for q in ((45,112),(300,68),(300,140))]; g.click("text=Punkt zurück"); [drag(g,q) for q in ((600,155),(879,112))]; p=runs(g)[1]["p"]; assert len(p)==4 and p[3]==L+[1],p; expect(g.locator("text=Neu zeichnen")).to_be_visible()
     g.fill("[name=r_name]","Über zwei Banden"); g.fill("[name=r_baelle]","Ball 7"); g.fill("[name=r_mehr]","Schläger: hart\nWind beachten"); g.locator(".place-edit .spots").click(position={"x":29,"y":55}); r=runs(g)[1]
@@ -63,7 +65,9 @@ with sync_playwright() as p:
     m.set_input_files("[name=photo]","/photo.jpg"); m.click("text=Foto hochladen"); expect(m.locator(".note.ok")).to_contain_text("Foto gespeichert")
     m.click("text=+ Neuer Lauf"); m.click("text=Neu zeichnen"); r=m.locator(".stage svg.plan"); r.evaluate("n=>n.scrollIntoView()"); r=r.bounding_box()
     for x,y in ((.5,.85),(.4,.5),(.5,.22)): m.touchscreen.tap(r["x"]+x*r["width"],r["y"]+y*r["height"])
-    m.click("[data-for=n] [data-do=done]"); m.click("text=Plan speichern"); expect(m.locator(".plan .run")).to_have_count(1); assert m.locator(".plan .line").get_attribute("d").count("C")==2
+    m.click("[data-for=n] [data-do=done]"); m.evaluate("""()=>{const s=document.querySelector('.stage svg.plan'),t=s.querySelector('[data-track]'),q=t.getPointAtLength(t.getTotalLength()/2).matrixTransform(s.getScreenCTM());
+      const f=(k,x,y)=>(k=='pointerdown'?t:s).dispatchEvent(new PointerEvent(k,{pointerId:9,pointerType:'touch',isPrimary:true,bubbles:true,clientX:x,clientY:y})); f('pointerdown',q.x,q.y); f('pointermove',q.x+12,q.y); f('pointermove',q.x+40,q.y); f('pointerup',q.x+40,q.y)}""")
+    p=runs(m)[0]["p"]; assert len(p)==4 and p[1][2]==0,p; m.click("text=Punkt löschen"); m.click("text=Plan speichern");       # Finger zieht die Linie selbst expect(m.locator(".plan .run")).to_have_count(1); assert m.locator(".plan .line").get_attribute("d").count("C")==2
     # Eigener Lageplan
     g.goto(URL+"/pistenplaene/1/lageplan"); g.set_input_files("[name=photo]","/photo.jpg"); g.click("text=Bild hochladen"); r=g.locator(".map"); r.click(position={"x":100,"y":100}); r.click(position={"x":200,"y":300}); expect(g.locator(".sign")).to_have_count(2)
     g.click("text=Lageplan speichern"); g.locator(".map .sign").nth(1).click(); expect(g.locator("h1")).to_have_text("Bahn 2")
@@ -75,12 +79,14 @@ with sync_playwright() as p:
     with g.expect_download(timeout=30000) as dl: g.click("text=PDF herunterladen")
     dl.value.save_as(f"/out/{ENG}-godesberg.pdf")
     # Freie Reihenfolge: nach dem Anlegen gleich alle Grafiken wählen, die Vorschau folgt der Auswahl
-    g.goto(URL+"/pistenplaene/neu"); g.fill("[name=name]","Eternit"); g.select_option("[name=system]","miniaturgolf"); g.click("button:has-text('Anlage anlegen')"); expect(g.locator("h1")).to_have_text("Grafiken der Bahnen")
+    g.goto(URL+"/anlagen/neu"); g.fill("[name=name]","Bodendorf"); g.click("button:has-text('Anlage anlegen')"); g.goto(URL+"/pistenplaene/neu"); g.select_option("[name=venue]",label="Bodendorf"); g.select_option("[name=system]","miniaturgolf"); g.click("button:has-text('Pistenplan anlegen')"); expect(g.locator("h1")).to_have_text("Grafiken der Bahnen")
     for n,k in ((1,"05"),(2,"18"),(3,"11")): g.select_option(f"[name=art_{n}]","miniaturgolf/"+k)
     pre=g.locator(".tiles li").nth(1); expect(pre.locator("image")).to_have_attribute("href",re.compile("miniaturgolf/18.svg")); assert g.request.get(URL+pre.locator("image").get_attribute("href")).status==200; g.select_option("[name=art_2]",""); expect(pre.locator("image")).to_have_count(0); expect(pre.locator(".lane")).to_have_count(1); g.select_option("[name=art_2]","miniaturgolf/18")
     g.screenshot(path=f"/out/{ENG}-hell-grafiken-neu.png"); g.click("text=Grafiken speichern"); expect(g.locator(".note.ok")).to_contain_text("3 Bahnen"); expect(g.locator(".tiles image")).to_have_count(3)
     g.click("text=Bahn 2 >> nth=0"); g.click("text=Plan bearbeiten"); g.click("text=+ Neuer Lauf"); assert len(runs(g)[0]["p"])==3; g.click("text=Plan speichern"); expect(g.locator(".plan .run")).to_have_count(1)
-    st=c.storage_state(); pages={"grafiken":"/pistenplaene/2/grafiken","start":"/","anlagen":"/pistenplaene/","anlage":"/pistenplaene/1","anlage-edit":"/pistenplaene/1/bearbeiten","bahn":"/pistenplaene/1/bahn/1","bahn-edit":"/pistenplaene/1/bahn/1/bearbeiten","bahn-foto":"/pistenplaene/1/bahn/3/bearbeiten","fassungen":"/pistenplaene/1/bahn/1/fassungen","lageplan":"/pistenplaene/1/lageplan","bahn13":"/pistenplaene/1/bahn/13","bahn13-edit":"/pistenplaene/1/bahn/13/bearbeiten","konto":"/konto","benutzer":"/verwaltung/benutzer","benutzer-neu":"/verwaltung/benutzer/neu","benutzer-1":"/verwaltung/benutzer/2","gruppen":"/verwaltung/gruppen","gruppe":"/verwaltung/gruppen/1","rollen":"/verwaltung/rollen","rolle":"/verwaltung/rollen/1","einstellungen":"/verwaltung/einstellungen","email":"/verwaltung/e-mail","design":"/verwaltung/design"}
+    g.goto(URL+"/pistenplaene/neu"); g.select_option("[name=venue]",label="Godesberg, Bonn"); g.fill("[name=name]","Turnier 2027"); g.click("button:has-text('Pistenplan anlegen')"); expect(g.locator("h1")).to_have_text("Godesberg · Turnier 2027")
+    g.goto(URL+"/pistenplaene/"); assert g.locator("h2").all_inner_texts()==["Bodendorf","Godesberg Bonn"] and g.locator(".list b").all_inner_texts()==["Miniaturgolf (Eternit)","Beton","Turnier 2027"]
+    st=c.storage_state(); pages={"v-liste":"/anlagen/","v-anlage":"/anlagen/1","v-edit":"/anlagen/1/bearbeiten","plan-neu":"/pistenplaene/neu","grafiken":"/pistenplaene/2/grafiken","start":"/","anlagen":"/pistenplaene/","anlage":"/pistenplaene/1","anlage-edit":"/pistenplaene/1/bearbeiten","bahn":"/pistenplaene/1/bahn/1","bahn-edit":"/pistenplaene/1/bahn/1/bearbeiten","bahn-foto":"/pistenplaene/1/bahn/3/bearbeiten","fassungen":"/pistenplaene/1/bahn/1/fassungen","lageplan":"/pistenplaene/1/lageplan","bahn13":"/pistenplaene/1/bahn/13","bahn13-edit":"/pistenplaene/1/bahn/13/bearbeiten","konto":"/konto","benutzer":"/verwaltung/benutzer","benutzer-neu":"/verwaltung/benutzer/neu","benutzer-1":"/verwaltung/benutzer/2","gruppen":"/verwaltung/gruppen","gruppe":"/verwaltung/gruppen/1","rollen":"/verwaltung/rollen","rolle":"/verwaltung/rollen/1","einstellungen":"/verwaltung/einstellungen","email":"/verwaltung/e-mail","design":"/verwaltung/design"}
     for name,w,h,dark in (("hell",1280,860,0),("dunkel",1280,860,1),("handy",390,844,0),("handydunkel",390,844,1)):
         k=br.new_context(viewport={"width":w,"height":h},locale="de-DE",color_scheme="dark" if dark else "light",storage_state=st); q=k.new_page()
         for n,u in pages.items():

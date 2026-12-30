@@ -1,4 +1,4 @@
-"""Modul Pistenpläne: Anlagen, ihre Bahnen und zu jeder Bahn der Plan. Geometrie und Prüfung: plan.py, Ausgabe als PDF: pdf.py."""
+"""Modul Pistenpläne: Ein Pistenplan (course) gehört zu einer Anlage (venue, siehe anlagen.py) und hat zu jeder Bahn den Plan. Geometrie und Prüfung: plan.py, Ausgabe als PDF: pdf.py."""
 import json
 import re
 import unicodedata
@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 
 from app import BERLIN, db
 from app.access import can, requires
-from app.accounts import Invalid, clean_name
+from app.accounts import Invalid
 from app.pistenplaene import pdf, plan
 
 bp = Blueprint("pistenplaene", __name__, url_prefix="/pistenplaene")
@@ -29,8 +29,26 @@ bp.add_app_template_global(plan.first_line, "plan_first_line")
 
 # --- Laden und Speichern ----------------------------------------------------------------------
 
+def named(c):
+    """Ein Plan ohne eigenen Namen heißt nach seiner Art."""
+    kind = SYSTEMS[c["system"]]
+    label = c["name"] or kind
+    return {**c, "system_name": kind, "label": label, "title": f"{c['venue']} · {label}", "details": " · ".join(t for t in (c["place"], c["name"] and kind) if t)}
+
+
 def load_course(cid):
-    return db.row("SELECT c.*, i.height AS map_height FROM courses c LEFT JOIN plan_images i ON i.id = c.map_id WHERE c.id = %s", (cid,)) or abort(404)
+    return named(db.row("""SELECT c.*, v.name AS venue, v.place, i.height AS map_height FROM courses c JOIN venues v ON v.id = c.venue_id
+                           LEFT JOIN plan_images i ON i.id = c.map_id WHERE c.id = %s""", (cid,)) or abort(404))
+
+
+def plans_of(vid=None):
+    """Pistenpläne einer oder aller Anlagen, nach Anlagen sortiert; position zählt die Anlagen durch."""
+    found = db.rows("""SELECT c.*, v.name AS venue, v.place, dense_rank() OVER (ORDER BY lower(v.name), lower(v.place)) AS position, l.lanes, l.filled
+                       FROM courses c JOIN venues v ON v.id = c.venue_id
+                       CROSS JOIN LATERAL (SELECT count(*) AS lanes, count(*) FILTER (WHERE image_id IS NOT NULL OR runs <> '[]' OR drawing <> '[]' OR notes <> '') AS filled
+                                           FROM lanes WHERE course_id = c.id) l
+                       WHERE %s::int IS NULL OR v.id = %s""", (vid, vid))
+    return sorted(map(named, found), key=lambda c: (c["position"], c["label"].lower(), c["id"]))
 
 
 def load_lanes(c, nr=None):
@@ -77,14 +95,12 @@ def image(iid):
     return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
-# --- Anlagen ---------------------------------------------------------------------------------------
+# --- Pistenpläne ---------------------------------------------------------------------------------------
 
 @bp.get("/")
 @requires("pistenplaene")
 def index():
-    found = db.rows("""SELECT c.*, count(l.nr) AS lanes, count(l.nr) FILTER (WHERE l.image_id IS NOT NULL OR l.runs <> '[]' OR l.drawing <> '[]' OR l.notes <> '') AS filled
-                       FROM courses c LEFT JOIN lanes l ON l.course_id = c.id GROUP BY c.id ORDER BY lower(c.name), c.id""")
-    return render_template("pistenplaene/index.html", courses=found, SYSTEMS=SYSTEMS)
+    return render_template("pistenplaene/index.html", plans=plans_of())
 
 
 @bp.get("/<int:cid>")
@@ -92,7 +108,7 @@ def index():
 def course(cid):
     c = load_course(cid)
     lanes = load_lanes(c)
-    return render_template("pistenplaene/course.html", c=c, SYSTEMS=SYSTEMS, lanes=lanes, map=plan.course_map(c, lanes))
+    return render_template("pistenplaene/course.html", c=c, lanes=lanes, map=plan.course_map(c, lanes))
 
 
 @bp.get("/<int:cid>/pdf")
@@ -100,8 +116,8 @@ def course(cid):
 def course_pdf(cid):
     c = load_course(cid)
     lanes = load_lanes(c)
-    data = pdf.build(c, SYSTEMS[c["system"]], lanes, lambda i: db.value("SELECT photo FROM plan_images WHERE id = %s", (i,)), datetime.now(BERLIN))
-    name = unicodedata.normalize("NFKD", c["name"].replace("ß", "ss")).encode("ascii", "ignore").decode()
+    data = pdf.build(c, lanes, lambda i: db.value("SELECT photo FROM plan_images WHERE id = %s", (i,)), datetime.now(BERLIN))
+    name = unicodedata.normalize("NFKD", c["title"].replace("ß", "ss")).encode("ascii", "ignore").decode()
     name = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-") or "Anlage"
     return Response(data, mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="Pistenplan-{name}.pdf"'})
 
@@ -112,28 +128,31 @@ def course_pdf(cid):
 def course_edit(cid):
     if not can("pistenplaene", "bearbeiten" if cid else "anlegen"):
         abort(403)
-    c = load_course(cid) if cid else {"name": "", "place": "", "system": "beton", "notes": "", "source": ""}
+    c = load_course(cid) if cid else {"name": "", "venue_id": request.args.get("anlage", ""), "system": "beton", "notes": "", "source": ""}
     lanes = db.rows("SELECT nr, name FROM lanes WHERE course_id = %s ORDER BY nr", (cid,))
+    venues = [(str(v["id"]), ", ".join(t for t in (v["name"], v["place"]) if t)) for v in db.rows("SELECT id, name, place FROM venues ORDER BY lower(name), lower(place)")]
     f = request.form
     if request.method == "POST":
         try:
-            name, place, system, count = clean_name(f.get("name")), " ".join(f.get("place", "").split())[:80], f.get("system"), f.get("count", "").strip()
+            name, venue, system, count = " ".join(f.get("name", "").split())[:80], f.get("venue"), f.get("system"), f.get("count", "").strip()
             notes, source = (f.get(k, "").replace("\r\n", "\n").strip()[:4000] for k in ("notes", "source"))
+            if venue not in dict(venues):
+                raise Invalid("Bitte wähle die Anlage aus.")
             if system not in SYSTEMS:
                 raise Invalid("Bitte wähle die Art der Anlage.")
             if not (count.isdecimal() and len(count) < 3 and 1 <= int(count) <= MAX_LANES):
-                raise Invalid(f"Eine Anlage hat 1 bis {MAX_LANES} Bahnen.")
+                raise Invalid(f"Ein Pistenplan hat 1 bis {MAX_LANES} Bahnen.")
             count = int(count)
             if cid:
                 full = db.value("""SELECT max(nr) FROM lanes WHERE course_id = %s AND nr > %s
                                    AND (image_id IS NOT NULL OR runs <> '[]' OR drawing <> '[]' OR notes <> '')""", (cid, count))
                 if full:
                     raise Invalid(f"Bahn {full} hat schon einen Plan und würde wegfallen. Leere sie zuerst.")
-                db.run("UPDATE courses SET name = %s, place = %s, system = %s, notes = %s, source = %s WHERE id = %s", (name, place, system, notes, source, cid))
+                db.run("UPDATE courses SET name = %s, venue_id = %s, system = %s, notes = %s, source = %s WHERE id = %s", (name, venue, system, notes, source, cid))
                 db.run("DELETE FROM lanes WHERE course_id = %s AND nr > %s", (cid, count))
                 drop_unused_images()
             else:
-                cid = db.value("INSERT INTO courses (name, place, system) VALUES (%s, %s, %s) RETURNING id", (name, place, system))
+                cid = db.value("INSERT INTO courses (name, venue_id, system) VALUES (%s, %s, %s) RETURNING id", (name, venue, system))
             db.run("INSERT INTO lanes (course_id, nr) SELECT %s, generate_series(1, %s) ON CONFLICT DO NOTHING", (cid, count))
             for b in db.rows("SELECT nr FROM lanes WHERE course_id = %s AND nr > %s AND runs = '[]' AND drawing = '[]'", (cid, len(lanes) if system == c["system"] else 0)):
                 db.run("UPDATE lanes SET art = %s WHERE course_id = %s AND nr = %s", (plan.standard_art(system, b["nr"]), cid, b["nr"]))     # nur Bahnen ohne Linien
@@ -142,21 +161,22 @@ def course_edit(cid):
                     db.run("UPDATE lanes SET name = %s WHERE course_id = %s AND nr = %s", (" ".join(f[f"lane_{nr}"].split())[:60], cid, nr))
             if system != c["system"] or not c.get("id"):
                 if plan.arts_of(system) and not plan.standard_art(system, 1):                     # freie Reihenfolge: gleich zur Auswahl
-                    flash(f"Anlage „{name}“ gespeichert. Wähle jetzt die Grafiken der Bahnen.", "ok")
+                    flash("Pistenplan gespeichert. Wähle jetzt die Grafiken der Bahnen.", "ok")
                     return redirect(url_for(".arts", cid=cid))
-            flash(f"Anlage „{name}“ gespeichert.", "ok")
+            flash("Pistenplan gespeichert.", "ok")
             return redirect(url_for(".course", cid=cid))
         except Invalid as e:
             flash(str(e), "error")
-    return render_template("pistenplaene/course_edit.html", c=c, cid=cid, f=f, lanes=lanes, SYSTEMS=SYSTEMS, MAX_LANES=MAX_LANES)
+    return render_template("pistenplaene/course_edit.html", c=c, cid=cid, f=f, lanes=lanes, venues=venues, SYSTEMS=SYSTEMS, MAX_LANES=MAX_LANES)
 
 
 @bp.post("/<int:cid>/loeschen")
 @requires("pistenplaene", "loeschen")
 def course_delete(cid):
-    r = db.row("DELETE FROM courses WHERE id = %s RETURNING name", (cid,)) or abort(404)
+    c = load_course(cid)
+    db.run("DELETE FROM courses WHERE id = %s", (cid,))
     drop_unused_images()
-    flash(f"Anlage „{r['name']}“ gelöscht.", "ok")
+    flash(f"Pistenplan „{c['title']}“ gelöscht.", "ok")
     return redirect(url_for(".index"))
 
 

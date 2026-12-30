@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% block title %}{{ 'Anlage bearbeiten' if vid else 'Anlage anlegen' }}{% endblock %}
+{% block top %}{{ ui.crumbs([('Anlagen', url_for('.index'))] + ([(v.name, url_for('.venue', vid=vid))] if vid else [])) }}{{ ui.head('Anlage bearbeiten' if vid else 'Anlage anlegen') }}{% endblock %}
+{% block content %}<form method="post" class="stack"><section class="card"><div class="form">
+  {{ ui.field('name', 'Name', f.name if f else v.name, required=true, maxlength=80, placeholder='Zum Beispiel Godesberg') }}
+  {{ ui.field('place', 'Ort', f.place if f else v.place, maxlength=80) }}
+  {{ ui.field('address', 'Adresse', f.address if f else v.address, maxlength=200) }}
+  {{ ui.field('website', 'Website', f.website if f else v.website, maxlength=300, inputmode='url') }}
+  {{ ui.field('notes', 'Notizen', f.notes if f else v.notes, rows=4, maxlength=4000, hint='Zum Beispiel Öffnungszeiten, Ansprechpartner oder Parkplätze') }}</div></section>
+<div class="row">{{ ui.button('Anlage speichern' if vid else 'Anlage anlegen') }}{{ ui.link('Abbrechen', url_for('.venue', vid=vid) if vid else url_for('.index')) }}</div></form>
+{% if vid and can('anlagen', 'loeschen') %}{% if plans %}<p class="muted">Löschen geht erst, wenn zu dieser Anlage keine Pistenpläne mehr gehören.</p>{% else %}{{ ui.confirm('Anlage löschen', 'Die Anlage und ihre Angaben werden endgültig gelöscht.', url_for('.delete', vid=vid), 'Endgültig löschen') }}{% endif %}{% endif %}{% endblock %}

@@ -66,9 +66,8 @@ function draw() {
   } else if (r) {
     out.push(line(path(r.p), r.farbe, w, 'run now'));
     if (mode === 'e') {
-      const parts = curves(r.p), mids = parts.map(c => at(c, .5)), f = q => q[0] + ' ' + q[1];
-      parts.forEach((c, i) => out.push(node('path', { class: 'hit track', 'data-track': i, d: `M${f(c[0])}C${c.slice(1).map(f).join(' ')}`, 'stroke-width': 24 * px })));
-      mids.forEach((q, i) => out.push(node('circle', { class: 'knob', cx: q[0], cy: q[1], r: 4.5 * px, fill: '#fff', stroke: r.farbe, 'stroke-width': 1.5 * px }), node('circle', { class: 'hit', 'data-mid': i, cx: q[0], cy: q[1], r: 13 * px })));
+      const f = q => q[0] + ' ' + q[1];
+      curves(r.p).forEach((c, i) => out.push(node('path', { class: 'hit track', 'data-track': i, d: `M${f(c[0])}C${c.slice(1).map(f).join(' ')}`, 'stroke-width': 24 * px })));
       r.p.forEach((q, i) => {
         if (i === point) out.push(node('circle', { class: 'chosen', cx: q[0], cy: q[1], r: 13 * px }));
         out.push(node('circle', { class: 'knob', cx: q[0], cy: q[1], r: 8 * px, fill: q[2] ? r.farbe : '#fff', stroke: q[2] ? '#fff' : r.farbe, 'stroke-width': 2.5 * px }), node('circle', { class: 'hit', 'data-point': i, cx: q[0], cy: q[1], r: 17 * px }));
@@ -97,7 +96,7 @@ function buttons() {
   $('[data-do=remove]').disabled = !inner;
   document.querySelectorAll('[name=corner]').forEach(q => { q.disabled = !inner; q.checked = !!inner && !!r.p[point][2] === (q.value === '1'); });
   $('.help').textContent = !r && mode !== 's' ? 'Lege mit „Neuer Lauf“ den ersten Lauf an. Seine Linie ziehst du dann zurecht.' : {
-    e: point < 0 ? 'Punkte ziehen, auf die Linie tippen setzt einen neuen Punkt.' : 'Bogen: Der Ball läuft rund durch den Punkt. Bande: Er prallt dort ab.',
+    e: point < 0 ? 'Zieh die Linie oder ihre Punkte zurecht. Tippen auf die Linie setzt einen neuen Punkt.' : 'Bogen: Der Ball läuft rund durch den Punkt. Bande: Er prallt dort ab.',
     n: 'Tippe der Reihe nach: Abschlag, jede Bande, Loch. ' + (HOLE ? 'Am Loch ist die Linie fertig.' : 'Zum Schluss „Fertig“.'),
     s: 'Zeichne frei mit Finger oder Maus, zum Beispiel Hindernisse auf einem Foto.' }[mode] ?? '';
 }
@@ -123,8 +122,13 @@ function setMode(m) {
 function insert(i, q) {
   const c = curves(run().p)[i];
   let best = at(c, .5);
-  if (q) for (let t = .004; t < 1; t += .004) { const o = at(c, t); if (dist(o, q) < dist(best, q)) best = o; }
+  for (let t = .004; t < 1; t += .004) { const o = at(c, t); if (dist(o, q) < dist(best, q)) best = o; }
   commit(); run().p.splice(i + 1, 0, [...best.map(round), 0]); point = i + 1; changed();
+}
+function pull(i, q) {                               // neuer Punkt auf der Linie, der gleich am Finger hängt
+  insert(i, q);
+  const p = run().p[point];
+  Object.assign(drag, { kind: 'point', dx: p[0] - q[0], dy: p[1] - q[1], added: true, track: null }); draw(); buttons();
 }
 function removePoint() {
   const p = run()?.p;
@@ -146,9 +150,8 @@ svg.addEventListener('pointerdown', e => {
   drag = { kind: 'area', x: e.clientX, y: e.clientY, mx, my, moved: false, touch: e.pointerType !== 'mouse' };
   if (mode === 's') { sketch = { t: 'f', c: 's', p: [place(q).map(Math.round)] }; drag.kind = 'sketch'; }
   else if (mode === 'e' && t.point !== undefined) { point = +t.point; const p = run().p[point]; Object.assign(drag, { kind: 'point', dx: p[0] - q[0], dy: p[1] - q[1] }); draw(); buttons(); }
-  else if (mode === 'e' && t.track !== undefined && drag.touch) drag.track = [+t.track, q];     // Finger: Tippen setzt einen Punkt, Wischen verschiebt
-  else if (mode === 'e' && t.track !== undefined) { insert(+t.track, q); const p = run().p[point]; Object.assign(drag, { kind: 'point', dx: p[0] - q[0], dy: p[1] - q[1], added: true }); draw(); buttons(); }
-  else if (mode === 'e' && t.mid !== undefined) { insert(+t.mid); const p = run().p[point]; Object.assign(drag, { kind: 'point', dx: p[0] - q[0], dy: p[1] - q[1], added: true }); draw(); buttons(); }
+  else if (mode === 'e' && t.track !== undefined && drag.touch) drag.track = [+t.track, q];     // Finger: Tippen setzt einen Punkt, vergrößert verschiebt Wischen den Ausschnitt
+  else if (mode === 'e' && t.track !== undefined) pull(+t.track, q);
 });
 svg.addEventListener('pointermove', e => {
   if (mode === 'n' && !fingers.size && e.pointerType === 'mouse') { hover = place(where(e), fresh.length > 0); draw(); return; }
@@ -161,6 +164,7 @@ svg.addEventListener('pointermove', e => {
   }
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < (drag.touch ? 5 : 2)) return;
   const q = where(e);
+  if (drag.track && zoom === 1) pull(...drag.track);       // die Linie selbst ziehen
   if (drag.kind === 'sketch') { const p = place(q).map(Math.round); if (dist(sketch.p.at(-1), p) >= 8) sketch.p.push(p); draw(); }
   else if (drag.kind === 'point') {
     if (!drag.moved && !drag.added) commit();

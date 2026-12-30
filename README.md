@@ -1,6 +1,6 @@
 # Minigolf-Cockpit
 
-Web-App für den Minigolfverein. Dies ist die Grundlage: Konten, Rechte, Einstellungen und ein einheitliches Design. Fachliche Funktionen kommen als Module dazu; das erste sind die Pistenpläne.
+Web-App für den Minigolfverein. Dies ist die Grundlage: Konten, Rechte, Einstellungen und ein einheitliches Design. Fachliche Funktionen kommen als Module dazu; bisher die Anlagen und ihre Pistenpläne.
 
 ## Starten
 
@@ -32,9 +32,13 @@ Einladung, Registrierung und „Passwort vergessen“ brauchen den E-Mail-Versan
 
 Wer in der Benutzerverwaltung bearbeiten darf, kann fremde Passwörter neu setzen, außer die von Administratoren. Diese Rolle also nur an Vertraute geben.
 
+## Anlagen
+
+Jede Minigolfanlage steht einmal in der App: Name, Ort, Adresse, Website, Notizen. Andere Module verknüpfen ihre Daten damit, zuerst die Pistenpläne. Auf der Seite der Anlage stehen ihre Pläne, und solange es welche gibt, lässt sie sich nicht löschen. In den Tabellen heißt die Anlage `venues`, der Pistenplan `courses`.
+
 ## Pistenpläne
 
-Eine Anlage hat 1 bis 36 Bahnen, und jede Bahn hat genau einen Plan, den alle gemeinsam nutzen. Auf der Grafik der Bahn liegen beliebig viele **Läufe** (Linie, Farbe, Beschreibung, Bälle, Richtung, Ablegen, eigene Angaben), dazu Hinweise.
+Ein Pistenplan gehört zu genau einer Anlage; eine Anlage kann mehrere haben, zum Beispiel für Beton und Filz. Er hat 1 bis 36 Bahnen, und jede Bahn hat genau einen Plan, den alle gemeinsam nutzen. Auf der Grafik der Bahn liegen beliebig viele **Läufe** (Linie, Farbe, Beschreibung, Bälle, Richtung, Ablegen, eigene Angaben), dazu Hinweise.
 
 - **Grafik**: Bei Beton bekommt jede Bahn von 1 bis 18 gleich ihre Normbahn. Wo die Norm es erlaubt, lässt sie sich spiegeln. Bei Miniaturgolf (alle 30 Normbahnen), Filz (alle 32) und Cobigolf wählt man die Grafiken nach dem Anlegen auf einer Seite für alle Bahnen aus, weil die Reihenfolge frei ist. Ein eigenes Foto geht immer.
 - **Fassungen**: Jedes Speichern bleibt erhalten (die letzten 50 je Bahn) und lässt sich zurückholen.
