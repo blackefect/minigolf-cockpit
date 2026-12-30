@@ -5,7 +5,7 @@
   {{ ui.field('maker', 'Hersteller', v.maker, required=true, maxlength=80, list='makers') }}
   {{ ui.field('series', 'Serie', v.series, maxlength=80, list='series') }}
   {{ ui.field('name', 'Ballname', v.name, required=true, maxlength=80) }}
-  <div class="names">{{ num('bounce') }}{{ num('hardness') }}{{ num('weight') }}{{ num('size') }}</div>
+  <div class="names">{{ num('bounce') }}{{ num('hardness') }}{{ num('weight') }}{{ ui.select('size', 'Größe', [('', 'Keine Angabe')] + SIZES, v.size or '') }}</div>
   {{ ui.select('finish_id', 'Lackierung', [('', 'Keine Angabe')] + finishes, v.finish_id or '') }}
   <div class="names">{{ ui.field('bought', 'Kaufdatum', v.bought, type='date', min='1950-01-01', max=today) }}{{ num('price') }}</div></div></section>
 <div class="row">{{ ui.button('Ball speichern' if bid else 'Ball anlegen') }}{{ ui.link('Abbrechen', url_for('.ball', bid=bid) if bid else url_for('.index')) }}</div></form>

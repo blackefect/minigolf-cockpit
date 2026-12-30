@@ -4,13 +4,13 @@ from decimal import Decimal
 from test_app import group
 
 B = "/baelle"
-FULL = {"maker": "3D", "series": "Classic", "name": " Test  <b> ", "bounce": "12,5", "hardness": "68", "weight": "36.0", "size": "38", "finish_id": "1", "bought": "2025-03-09", "price": "14,90"}
+FULL = {"maker": "3D", "series": "Classic", "name": " Test  <b> ", "bounce": "12,5", "hardness": "68", "weight": "36.0", "size": "Klein", "finish_id": "1", "bought": "2025-03-09", "price": "14,90"}
 
 
 def test_ball(admin, sql):
     assert "Noch kein Ball" in admin.get(B + "/")
     t = admin.post(B + "/neu", **FULL)
-    for x in ("<h1>Test &lt;b&gt;</h1>", ">3D</a>", ">Classic</a>", "12,5 cm", "68 Shore", "36 g", "38 mm", "Lackiert", "09.03.2025", "14,90 €"):
+    for x in ("<h1>Test &lt;b&gt;</h1>", ">3D</a>", ">Classic</a>", "12,5 cm", "68 Shore", "36 g", "Klein", "Lackiert", "09.03.2025", "14,90 €"):
         assert x in t, x
     b = sql("SELECT * FROM balls")[0]
     assert (b["name"], b["bounce"], b["price"], b["bought"]) == ("Test <b>", Decimal("12.5"), Decimal("14.90"), date(2025, 3, 9))
@@ -30,14 +30,14 @@ def test_validation(admin, sql):
     admin.post(B + "/neu", **FULL)
     tomorrow = str(date.today() + timedelta(days=2))
     for bad in ({"maker": " "}, {"name": ""}, {"name": "x" * 81}, {"series": "x" * 81}, {"bounce": "-1"}, {"bounce": "100,1"}, {"bounce": "zwölf"}, {"bounce": "1e1"}, {"hardness": "101"}, {"hardness": "NaN"},
-                {"weight": "0"}, {"weight": "36,55"}, {"size": "380"}, {"size": "٣٨"}, {"finish_id": "99"}, {"finish_id": "x"}, {"bought": "2025-02-30"}, {"bought": tomorrow}, {"bought": "0025-01-01"},
+                {"weight": "0"}, {"weight": "36,55"}, {"size": "380"}, {"size": "klein"}, {"finish_id": "99"}, {"finish_id": "x"}, {"bought": "2025-02-30"}, {"bought": tomorrow}, {"bought": "0025-01-01"},
                 {"price": "-5"}, {"price": "14,999"}, {"price": "100000"}):
         for p in ("/neu", "/1/bearbeiten"):
             t = admin.post(B + p, **{**FULL, **bad})
             assert 'class="note error"' in t and f'value="{bad.get("bought", FULL["bought"])}"' in t, (p, bad)       # Eingaben bleiben stehen
             assert "gespeichert" not in t, (p, bad)
-    assert [(b["name"], b["size"]) for b in sql("SELECT * FROM balls")] == [("Test <b>", 38)]
-    for edge in ({"bounce": "100", "size": "30"}, {"size": "50", "weight": "200", "price": "99999", "bought": str(date.today() - timedelta(days=1))}):
+    assert [(b["name"], b["size"]) for b in sql("SELECT * FROM balls")] == [("Test <b>", "Klein")]
+    for edge in ({"bounce": "100", "size": ""}, {"size": "Groß", "weight": "200", "price": "99999", "bought": str(date.today() - timedelta(days=1))}):
         assert "gespeichert" in admin.post(B + "/1/bearbeiten", **{**FULL, **edge}), edge
 
 
@@ -71,14 +71,14 @@ def test_browse(admin):
 
 
 def test_ranges_and_sort(admin):
-    for name, bounce, size in (("Alpha", "45", "38"), ("Beta", "12,5", "43"), ("Gamma", "", "")):
+    for name, bounce, size in (("Alpha", "45", "Groß"), ("Beta", "12,5", "Klein"), ("Gamma", "", "Medium")):
         admin.post(B + "/neu", maker="3D", name=name, bounce=bounce, size=size)
 
     def order(query):
         t = admin.get(f"{B}/?{query}")
         return sorted((n for n in ("Alpha", "Beta", "Gamma") if f"<b>{n}</b>" in t), key=lambda n: t.index(f"<b>{n}</b>"))
-    for query, names in (("bounce_min=12,5", ["Alpha", "Beta"]), ("bounce_max=12.5", ["Beta"]), ("bounce_min=13&bounce_max=50&size_max=40", ["Alpha"]), ("bounce_min=90", []),
-                         ("sort=bounce", ["Beta", "Alpha", "Gamma"]), ("sort=size", ["Alpha", "Beta", "Gamma"]), ("q=&sort=id;--", ["Alpha", "Beta", "Gamma"])):
+    for query, names in (("bounce_min=12,5", ["Alpha", "Beta"]), ("bounce_max=12.5", ["Beta"]), ("bounce_min=13&bounce_max=50&size=Groß", ["Alpha"]), ("bounce_min=90", []),
+                         ("sort=bounce", ["Beta", "Alpha", "Gamma"]), ("size=Medium", ["Gamma"]), ("sort=size", ["Beta", "Gamma", "Alpha"]), ("q=&sort=id;--", ["Alpha", "Beta", "Gamma"])):
         assert order(query) == names, query
     t = admin.get(B + "/?q=&bounce_min=viel")
     assert 'class="note error"' in t and "<b>Alpha</b>" in t and '<details class="more" open>' in t

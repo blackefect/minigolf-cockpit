@@ -11,13 +11,14 @@ from app.accounts import Invalid, clean_name
 
 bp = Blueprint("baelle", __name__, url_prefix="/baelle")
 
-# Feld: Bezeichnung, Einheit, kleinster und größter Wert, Nachkommastellen. Zugelassen sind 37 bis 43 mm, bis 85 cm und unter 120 g; die Grenzen hier
+# Feld: Bezeichnung, Einheit, kleinster und größter Wert, Nachkommastellen. Zugelassen sind bis 85 cm und unter 120 g; die Grenzen hier
 # sind weiter, damit auch alte Bälle hineinpassen, und fangen nur Tippfehler ab
 NUMBERS = {"bounce": ("Sprunghöhe", "cm", 0, 100, 1), "hardness": ("Härte", "Shore", 0, 100, 1), "weight": ("Gewicht", "g", 1, 200, 1),
-           "size": ("Größe", "mm", 30, 50, 1), "price": ("Kaufpreis", "€", 0, 99999, 2)}
-RANGES = ("bounce", "hardness", "weight", "size")      # danach lässt sich filtern und sortieren
+           "price": ("Kaufpreis", "€", 0, 99999, 2)}
+RANGES = ("bounce", "hardness", "weight")              # danach lässt sich filtern und sortieren
+SIZES = ("Klein", "Medium", "Groß")
 NO_SERIES = "-"                                         # steht im Filter für Bälle ohne Serie
-FIELDS = ("maker", "series", "name", *NUMBERS, "finish_id", "bought")
+FIELDS = ("maker", "series", "name", *NUMBERS, "size", "finish_id", "bought")
 SELECT = "SELECT b.*, f.name AS finish FROM balls b LEFT JOIN ball_finishes f ON f.id = b.finish_id"
 
 
@@ -67,7 +68,9 @@ def clean(f):
     series, finish = f.get("series", ""), f.get("finish_id", "")
     if finish and finish not in {str(k) for k, _ in choices()}:
         raise Invalid("Diese Lackierung gibt es nicht mehr. Wähle bitte eine andere.")
-    return {"maker": clean_name(f.get("maker"), "Der Hersteller"), "name": clean_name(f.get("name"), "Der Ballname"),
+    if f.get("size") and f["size"] not in SIZES:
+        raise Invalid("Die Größe ist Klein, Medium oder Groß.")
+    return {"size": f.get("size") or None, "maker": clean_name(f.get("maker"), "Der Hersteller"), "name": clean_name(f.get("name"), "Der Ballname"),
             "series": clean_name(series, "Die Serie") if series.strip() else "", "finish_id": int(finish) if finish else None,
             "bought": clean_date(f.get("bought")), **{k: clean_number(f.get(k), *rule) for k, rule in NUMBERS.items()}}
 
@@ -94,8 +97,8 @@ def ranges(args):
 @requires("baelle")
 def index():
     """Ohne Suche geht es wie im Katalog hinein: Hersteller, dann Serien, dann Bälle. Sobald q in der Adresse steht, kommen gleich die Bälle."""
-    a = {k: request.args.get(k, "").strip() for k in ("q", "maker", "series", "finish", "sort", *(f"{k}_{end}" for k in RANGES for end in ("min", "max")))}
-    page = {"a": a, "total": db.value("SELECT count(*) FROM balls"), "makers": [(x, x) for x in known("maker")], "series": [(x, x) for x in known("series")], "finishes": choices(), "NUMBERS": NUMBERS, "RANGES": RANGES,
+    a = {k: request.args.get(k, "").strip() for k in ("q", "maker", "series", "size", "finish", "sort", *(f"{k}_{end}" for k in RANGES for end in ("min", "max")))}
+    page = {"a": a, "total": db.value("SELECT count(*) FROM balls"), "makers": [(x, x) for x in known("maker")], "series": [(x, x) for x in known("series")], "finishes": choices(), "NUMBERS": NUMBERS, "RANGES": RANGES, "SIZES": [(x, x) for x in SIZES],
             "browse": "q" not in request.args, "filtered": any(v for k, v in a.items() if k != "q") and "q" in request.args}
     if page["browse"] and not any(v for k, v in a.items() if k != "maker"):
         level = "series" if a["maker"] else "maker"
@@ -105,10 +108,10 @@ def index():
     like = "%" + a["q"].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     limits = ranges(a)
     where = "".join(f" AND b.{k} {op} %({k}_{end})s" for k in RANGES for end, op in (("min", ">="), ("max", "<=")) if limits[f"{k}_{end}"] is not None)
-    order = f"b.{a['sort']}, " if a["sort"] in RANGES else ""
+    order = f"b.{a['sort']}, " if a["sort"] in RANGES else "array_position(%(sizes)s, b.size), " if a["sort"] == "size" else ""
     found = db.rows(SELECT + f""" WHERE concat_ws(' ', b.maker, b.series, b.name) ILIKE %(like)s AND (%(maker)s = '' OR b.maker = %(maker)s)
-                       AND (%(series)s = '' OR b.series = %(only)s) AND (%(finish)s = '' OR b.finish_id::text = %(finish)s){where}
-                       ORDER BY {order}lower(b.maker), lower(b.series), lower(b.name), b.id""", {**a, **limits, "like": like, "only": "" if a["series"] == NO_SERIES else a["series"]})
+                       AND (%(series)s = '' OR b.series = %(only)s) AND (%(finish)s = '' OR b.finish_id::text = %(finish)s) AND (%(size)s = '' OR b.size = %(size)s){where}
+                       ORDER BY {order}lower(b.maker), lower(b.series), lower(b.name), b.id""", {**a, **limits, "sizes": list(SIZES), "like": like, "only": "" if a["series"] == NO_SERIES else a["series"]})
     return render_template("baelle/index.html", balls=found, **page)
 
 
@@ -137,7 +140,7 @@ def edit(bid):
         except Invalid as e:
             flash(str(e), "error")
     values = f if f else {**b, **{k: number(b[k]) for k in NUMBERS}}
-    return render_template("baelle/edit.html", b=b, bid=bid, v=values, finishes=choices(), makers=known("maker"), series=known("series"), NUMBERS=NUMBERS, today=datetime.now(BERLIN).date())
+    return render_template("baelle/edit.html", b=b, bid=bid, v=values, finishes=choices(), makers=known("maker"), series=known("series"), NUMBERS=NUMBERS, SIZES=[(x, x) for x in SIZES], today=datetime.now(BERLIN).date())
 
 
 @bp.post("/<int:bid>/loeschen")
