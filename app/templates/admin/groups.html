@@ -1,5 +1,5 @@
 {% extends 'admin/base.html' %}{% block title %}Gruppen{% endblock %}
 {% block content %}<div class="head"><p>Eine Gruppe bekommt je Modul eine Rolle. Ist jemand in mehreren Gruppen, gelten alle Rechte zusammen.</p>{{ ui.link('Gruppe anlegen', url_for('admin.group'), 'primary') }}</div>
 <div class="card flush">{% if groups %}<ul class="list">{% for x in groups %}<li><a href="{{ url_for('admin.group', gid=x.id) }}"><span><b>{{ x.name }}</b><span class="muted small">{{ x.members }} {{ 'Mitglied' if x.members == 1 else 'Mitglieder' }}{% if x.description %} · {{ x.description }}{% endif %}</span></span>
-  <span class="row">{% for m in MODULES.values() if x.roles[m.key] %}{{ ui.badge(m.name ~ ': ' ~ x.roles[m.key], 'good') }}{% else %}{{ ui.badge('Kein Zugriff') }}{% endfor %}</span></a></li>{% endfor %}</ul>
+  <span class="row small">{% for m in MODULES.values() if x.roles[m.key] %}{{ ui.badge(m.name ~ ': ' ~ x.roles[m.key]) }}{% else %}{{ ui.badge('Kein Zugriff') }}{% endfor %}</span></a></li>{% endfor %}</ul>
 {% else %}<div class="empty"><p class="muted">Noch keine Gruppe. Ohne Gruppe sehen neue Konten keine Module.</p></div>{% endif %}</div>{% endblock %}

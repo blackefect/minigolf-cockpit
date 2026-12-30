@@ -20,15 +20,17 @@ class Module:
     name: str
     description: str
     endpoint: str
+    icon: str                   # aus templates/icons.html
+    short: str = ""             # für die schmale Navigation am Handy, sonst der Name
     admin: bool = False         # erscheint unter „Verwaltung“ statt in der Hauptnavigation
 
 
 MODULES = {m.key: m for m in (
-    Module("anlagen", "Anlagen", "Minigolfanlagen mit Ort und Kontakt", "anlagen.index"),
-    Module("pistenplaene", "Pistenpläne", "Zu jeder Anlage die Bahnen mit ihren Läufen", "pistenplaene.index"),
-    Module("ergebnisse", "Ergebnismanagement", "Runden und Turniere erfassen und auswerten", "ergebnisse.index"),
-    Module("baelle", "Ballverwaltung", "Alle Bälle im Besitz mit ihren Werten", "baelle.index"),
-    Module("benutzer", "Benutzerverwaltung", "Konten anlegen, freischalten und sperren (ohne Administratoren)", "admin.users", admin=True),
+    Module("anlagen", "Anlagen", "Minigolfanlagen mit Ort und Kontakt", "anlagen.index", "map-pin"),
+    Module("pistenplaene", "Pistenpläne", "Zu jeder Anlage die Bahnen mit ihren Läufen", "pistenplaene.index", "route"),
+    Module("ergebnisse", "Ergebnismanagement", "Runden und Turniere erfassen und auswerten", "ergebnisse.index", "clipboard-list", "Ergebnisse"),
+    Module("baelle", "Ballverwaltung", "Alle Bälle im Besitz mit ihren Werten", "baelle.index", "circle-dot", "Bälle"),
+    Module("benutzer", "Benutzerverwaltung", "Konten anlegen, freischalten und sperren (ohne Administratoren)", "admin.users", "settings-2", admin=True),
 )}
 
 

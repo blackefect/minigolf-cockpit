@@ -244,7 +244,7 @@ def standings(t):
     table = []
     for p, name in t["players"]:
         mine = sorted((r for r in t["results"] if r["player_id"] == p), key=lambda r: r["tournament_round"])
-        table.append({"player_id": p, "player": name, "rounds": mine, "total": sum(r["total"] for r in mine), "aces": sum(r["aces"] for r in mine)})
+        table.append({"player_id": p, "player": name, "rounds": mine, "played": {r["tournament_round"]: r["total"] for r in mine}, "total": sum(r["total"] for r in mine), "aces": sum(r["aces"] for r in mine)})
     order = lambda x: (-len(x["rounds"]), x["total"], -x["aces"])
     table.sort(key=order)
     for i, x in enumerate(table):

@@ -57,7 +57,7 @@ Alle Bälle im Besitz, ein gemeinsamer Bestand für alle mit Zugriff. Der Einsti
 
 ## Neues Modul
 
-1. In `app/access.py` in `MODULES` eintragen.
+1. In `app/access.py` in `MODULES` eintragen, mit einem Zeichen aus `app/templates/icons.html`.
 2. Datei nach dem Muster von `app/pistenplaene/__init__.py` anlegen, jede Seite mit `@requires("modul", "aktion")` schützen und in `app/__init__.py` registrieren.
 3. Tabellen in eine neue Datei `app/migrations/NNN_name.sql`. Vorhandene Dateien nie ändern.
 4. Seiten aus den Bausteinen bauen: `docs/DESIGN.md`.

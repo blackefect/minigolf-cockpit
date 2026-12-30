@@ -1,3 +1,4 @@
+import re
 from datetime import date, timedelta
 
 from test_app import group
@@ -20,6 +21,10 @@ def play(b, *scores, vid=1, lanes=3, query="", status=200, **extra):
     return b.post(f"{E}/neu?{q}", status, **data)
 
 
+def ranking(t):
+    return re.findall(r'<td class="place">(.*?)</td><th[^>]*>.*?<b>(.*?)</b>', t)
+
+
 def tournament(b, *members, **extra):
     return b.post(E + "/turniere/neu", **{"name": "Pokal", "venue_id": "1", "system": "beton", "lanes": "3", "start_on": str(TODAY), "rounds": "2", "player": list(members), **extra})
 
@@ -38,7 +43,7 @@ def test_round(admin, make, sql):
     assert [(r["player_id"], r["strokes"], r["kind"], r["played_on"], r["note"]) for r in rows] == [(1, [1, 2, 3], "training", TODAY, "<Wind>\nstark"), (bob, [2, 2, 1], "training", TODAY, "<Wind>\nstark")]
     play(admin, (1, [1, 1, 1]))
     t = admin.get(E + "/1")
-    assert "<h1>Ada Admin: 6</h1>" in t and "Platz 2 von 2, beste 3" in t and "<dt>Rekord</dt><dd>3</dd>" in t and "&lt;Wind&gt;" in t and "Eigener Schnitt 1,50" in t and "<b>Bob</b>" in t
+    assert "<h1>Ada Admin: 6</h1>" in t and "Platz 2 von 2, beste 3" in t and "<dt>Rekord</dt><dd>3</dd>" in t and "&lt;Wind&gt;" in t and "Ø 1,50" in t and "<b>Bob</b>" in t
     t = admin.post(E + "/1/bearbeiten", played_on=str(TODAY), kind="turnier", **sheet(1, [7, 7, 7]))
     assert "<h1>Ada Admin: 21</h1>" in t and "Turnier" in t and "Mitspieler" not in t
     t = admin.get(E + "/1/bearbeiten")
@@ -80,12 +85,12 @@ def test_filter_and_stats(admin, make):
                      ("player=x&kind=x", "4 Runden"), ("from=quatsch", "4 Runden"), ("player=99999999999999999999", "0 Runden")):
         assert f'<p class="muted">{n}' in admin.get(f"{E}/?{query}"), query
     t = admin.get(E + "/statistik")
-    assert "Ø 1,82" not in t and "Ø 2,50" in t and "Ø 1,80" in t                              # Ada 15/6, Bob 9/5
+    assert 'total">2,50<' in t and 'total">1,80<' in t                              # Ada 15/6, Bob 9/5
     assert t.index("<b>Bob</b>") < t.index("<b>Ada Admin</b>")                                # besserer Schnitt zuerst
-    assert "Ada Admin, Bob · 05.03.2026" in t and t.index("April 2026") < t.index("März 2026") and "3 (27 %)" in t      # Rekord geteilt, 3 Asse auf 11 Bahnen
-    assert "<b>Bahn 1</b>" not in t
+    assert "<td>Ada Admin, Bob</td><td>05.03.2026</td>" in t and t.index("April 2026") < t.index("März 2026") and "3 (27 %)" in t      # Rekord geteilt, 3 Asse auf 11 Bahnen
+    assert ">Bahn 1</th>" not in t
     t = admin.get(E + "/statistik?venue=1&system=beton")
-    assert "<b>Bahn 3</b>" in t and "Ø 3,00" in t and "höchstens 4" in t and "<b>Bodendorf · Beton · 2 Bahnen</b>" not in t
+    assert '>Bahn 3</th><td class="num">4</td><td class="num">0 (0 %)</td><td class="num total">3,00<' in t and "<b>Bodendorf · Beton · 2 Bahnen</b>" not in t
     assert "Keine Runde passt" in admin.get(E + "/statistik?from=2030-01-01")
 
 
@@ -101,11 +106,11 @@ def test_tournament(admin, make, sql):
     assert t.count("checked") == 3 and "Runde 1 erfassen" in t
     assert "3 Runden gespeichert" in play(admin, (1, [2, 2, 2]), (bob, [1, 2, 3]), (eva, [3, 3, 3]), query=turn % 1)
     t = admin.get(E + "/turniere/1")
-    assert t.index("1. Bob") < t.index("2. Ada Admin") < t.index("3. Eva") and "Runde 1 erfassen" not in t and "Runde 2 erfassen" in t      # gleich viele Schläge: mehr Asse
+    assert ranking(t) == [("1", "Bob"), ("2", "Ada Admin"), ("3", "Eva")] and "Runde 1 erfassen" not in t and "Runde 2 erfassen" in t      # gleich viele Schläge: mehr Asse
     assert "schon erfasst" in play(admin, (1, [1, 1, 1]), query=turn % 1) and len(sql("SELECT * FROM rounds")) == 3
     assert "Runde gespeichert" in play(admin, (1, [2, 3, 1]), query=turn % 2)                 # gleiche Summe ist im Turnier normal
     t = admin.get(E + "/turniere/1")
-    assert t.index("1. Ada Admin") < t.index("2. Bob") and "Runde 1: 6 · Runde 2: 6" in t     # mehr gespielte Runden zuerst
+    assert ranking(t)[:2] == [("1", "Ada Admin"), ("2", "Bob")] and '<td class="num">6</td><td class="num">6</td>' in t     # mehr gespielte Runden zuerst
     assert "Führung: Ada Admin" in admin.get(E + "/turniere/")
     assert "findet das Turnier nicht statt" in play(admin, (bob, [1, 1, 1]), query=turn % 2, played_on=str(TODAY - timedelta(days=1)))
     for n in (0, 3, -1):
@@ -128,7 +133,7 @@ def test_only_same_lane_count_compares(admin):
     assert "Platz 1 von 1, beste 4" in t and "Godesberg · Beton · 2 Bahnen" in t
     t = admin.get(E + "/statistik")
     assert "· 3 Bahnen</b>" in t and "· 2 Bahnen</b>" in t                                     # eigene Rekorde
-    assert "<b>Bahn 3</b>" in admin.get(E + "/statistik?venue=1&system=beton")
+    assert ">Bahn 3</th>" in admin.get(E + "/statistik?venue=1&system=beton")
 
 
 def test_results_are_kept(admin, make):

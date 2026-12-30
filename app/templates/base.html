@@ -3,21 +3,23 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{% endblock %} · {{ app_name }}</title>
-<link rel="icon" href="{{ url_for('static', filename='logo.svg') }}"><link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+<link rel="icon" href="{{ url_for('static', filename='logo.svg') }}"><link rel="preload" href="{{ url_for('static', filename='fonts/geist-latin.woff2') }}" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+<script src="{{ url_for('static', filename='ui.js') }}" type="module"></script>
 </head>
-<body>
-<header class="bar"><div class="bar-in">
+<body class="{{ 'with-side' if user else 'guest' }}">
+<a class="btn skip" href="#inhalt">Zum Inhalt</a>
+<header{% if user %} class="side"{% endif %}>
   <a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='logo.svg') }}" alt="">{{ app_name }}</a>
-  {% if user and not user.must_change %}{% set here = request.blueprint %}<nav aria-label="Hauptnavigation">
-    {% for m in MODULES.values() if not m.admin and can(m.key) %}<a href="{{ url_for(m.endpoint) }}"{% if here == m.endpoint.split('.')[0] %} aria-current="page"{% endif %}>{{ m.name }}</a>{% endfor %}
-    {% if can('benutzer') %}<a href="{{ url_for('admin.index') }}"{% if here == 'admin' %} aria-current="page"{% endif %}>Verwaltung{% if waiting %} <span class="count" title="Konten warten auf Freischaltung">{{ waiting }}</span>{% endif %}</a>{% endif %}
+  {% if user and not user.must_change %}{% set here = request.blueprint %}<nav class="tabbar" aria-label="Hauptnavigation">
+    {% for m in MODULES.values() if not m.admin and can(m.key) %}<a href="{{ url_for(m.endpoint) }}"{% if here == m.endpoint.split('.')[0] %} aria-current="page"{% endif %}>{{ ui.icon(m.icon) }}{% if m.short %}<span class="long">{{ m.name }}</span><span class="short">{{ m.short }}</span>{% else %}<span>{{ m.name }}</span>{% endif %}</a>{% endfor %}
+    {% if can('benutzer') %}<a href="{{ url_for('admin.index') }}"{% if here == 'admin' %} aria-current="page"{% endif %}>{{ ui.icon(MODULES.benutzer.icon) }}<span>Verwaltung</span>{% if waiting %}<span class="count" title="Konten warten auf Freischaltung">{{ waiting }}</span>{% endif %}</a>{% endif %}
   </nav>{% endif %}
-  {% if user %}<nav class="me" aria-label="Konto">{% if not user.must_change %}<a href="{{ url_for('auth.account') }}"{% if request.endpoint == 'auth.account' %} aria-current="page"{% endif %}><span><span class="wide">Mein </span>Konto</span></a>{% endif %}
-    <form method="post" action="{{ url_for('auth.logout') }}"><button>Abmelden</button></form></nav>{% endif %}
-</div></header>
-<main{% block main_attr %}{% endblock %}>
+  {% if user %}<nav class="me" aria-label="Konto">{% if not user.must_change %}<a href="{{ url_for('auth.account') }}" title="Mein Konto"{% if request.endpoint == 'auth.account' %} aria-current="page"{% endif %}>{{ ui.icon('circle-user') }}<span>Mein Konto</span></a>{% endif %}
+    <form method="post" action="{{ url_for('auth.logout') }}"><button title="Abmelden">{{ ui.icon('log-out') }}<span>Abmelden</span></button></form></nav>{% endif %}
+</header>
+<main id="inhalt"{% block main_attr %}{% endblock %}>
   {% block top %}{% endblock %}
-  {% for kind, text in get_flashed_messages(with_categories=true) %}<p class="note {{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">{{ text }}</p>{% endfor %}
+  {% for kind, text in get_flashed_messages(with_categories=true) %}<p class="note {{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">{{ ui.icon({'ok': 'circle-check', 'error': 'circle-alert'}.get(kind, 'info')) }}{{ text }}</p>{% endfor %}
   {% block content %}{% endblock %}
 </main>
 </body>

@@ -24,7 +24,7 @@ def test_setup(browser, sql):
     assert "Einrichtungscode stimmt nicht" in b.post("/einrichten", code="falsch", name="X", username="xxx", password=PW, repeat=PW)
     assert "mindestens 10" in b.post("/einrichten", code="setup-test", name="X", username="xxx", password="kurz", repeat="kurz")
     assert sql("SELECT count(*) AS n FROM users")[0]["n"] == 0
-    assert "Hallo Ada" in b.post("/einrichten", code="setup-test", name="Ada", username="Ada", password=PW, repeat=PW)
+    assert "<h1>Übersicht</h1>" in b.post("/einrichten", code="setup-test", name="Ada", username="Ada", password=PW, repeat=PW)
     b.get("/einrichten", 404)
     browser().post("/einrichten", 404, code="setup-test", name="Eve", username="eve", password=PW, repeat=PW)
 
@@ -34,7 +34,7 @@ def test_login(admin, browser, sql):
     assert "Anmelden" in b.get("/konto")
     assert "stimmt nicht" in b.login("ada", "falsch-falsch")
     assert "stimmt nicht" in b.login("niemand")
-    assert "Hallo Ada" in b.login(" ADA ")
+    assert "<h1>Übersicht</h1>" in b.login(" ADA ")
     b.post("/abmelden")
     assert "Anmelden" in b.get("/konto")
     r = browser().c.post("/anmelden?next=//boese.example", data={"ident": "ada", "password": PW}, headers=ORIGIN)
@@ -54,13 +54,13 @@ def test_login_throttle(admin, browser):
 def test_foreign_forms_are_rejected(admin):
     for headers in ({}, {"Origin": "http://boese.example"}, {"Origin": "null"}, {"Sec-Fetch-Site": "cross-site", "Origin": "http://localhost"}):
         assert admin.c.post("/konto", data={"name": "Eve"}, headers=headers).status_code == 403
-    assert "Hallo Ada" in admin.get("/")
+    assert "<h1>Übersicht</h1>" in admin.get("/")
 
 
 def test_headers(admin):
     r = admin.c.get("/")
     assert "default-src 'none'" in r.headers["Content-Security-Policy"] and r.headers["Cache-Control"] == "no-store"
-    assert "<script" not in r.text and "style=" not in r.text
+    assert not re.search(r"<script(?![^>]* src=)", r.text) and "style=" not in r.text
 
 
 # --- Lokale Konten ----------------------------------------------------------------------
@@ -86,7 +86,7 @@ def test_lock_ends_sessions(admin, make, browser):
     assert "Anmelden" in b.get("/")
     assert "gesperrt" in browser().login("bob") and "stimmt nicht" in browser().login("bob", "falsch-falsch")
     admin.post(f"/verwaltung/benutzer/{uid}/status", to="active")
-    assert "Hallo Bob" in browser().login("bob")
+    assert "<h1>Übersicht</h1>" in browser().login("bob")
 
 
 def test_last_admin_is_protected(admin, make, sql):
@@ -176,9 +176,9 @@ def test_invite(admin, inbox, browser):
     link = inbox.link()
     b = browser()
     assert "stimmen nicht überein" in b.post(link, password=PW, repeat="anders-anders")
-    assert "Hallo Cara" in b.post(link, password=PW, repeat=PW)                            # Eingeladene brauchen keine Freischaltung
+    assert "<h1>Übersicht</h1>" in b.post(link, password=PW, repeat=PW)                            # Eingeladene brauchen keine Freischaltung
     browser().get(link, 410)
-    assert "Hallo Cara" in browser().login("cara@example.org")
+    assert "<h1>Übersicht</h1>" in browser().login("cara@example.org")
 
 
 def test_registration_with_approval(admin, inbox, browser, sql):
@@ -208,7 +208,7 @@ def test_registration_without_approval(admin, inbox, browser):
     admin.post("/verwaltung/einstellungen", app_name="X", base_url="http://localhost", registration="1")
     b = browser()
     b.post("/registrieren", name="Dora", email="dora@example.org")
-    assert "Hallo Dora" in b.post(inbox.link(), password=PW, repeat=PW)
+    assert "<h1>Übersicht</h1>" in b.post(inbox.link(), password=PW, repeat=PW)
     for _ in range(4):                                                                     # höchstens drei Mails je Stunde und Adresse
         browser().post("/registrieren", name="Dora", email="dora@example.org")
     inbox.wait(3)
@@ -220,7 +220,7 @@ def test_forgot_password(admin, inbox, make, browser, sql):
     assert "Link für ein neues Passwort" in unknown
     browser().post("/passwort-vergessen", email="bob@example.org")
     link = inbox.link(1)
-    assert "Hallo Bob" in browser().post(link, password="neues-passwort-1", repeat="neues-passwort-1")
+    assert "<h1>Übersicht</h1>" in browser().post(link, password="neues-passwort-1", repeat="neues-passwort-1")
     assert "Anmelden" in b.get("/")                                                        # alte Sitzungen sind beendet
     assert "stimmt nicht" in browser().login("bob")
     # abgelaufen, gesperrt, oder Adresse geändert: Der Link gilt nicht mehr

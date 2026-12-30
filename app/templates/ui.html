@@ -1,4 +1,7 @@
 {# Bausteine. Jede Seite setzt sich nur hieraus zusammen; Beispiele: Verwaltung → Design #}
+{% from 'icons.html' import ICONS %}
+{% macro icon(name) %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{{ ICONS[name]|safe }}</svg>{% endmacro %}
+
 {% macro head(title, text='') %}<div class="head"><div><h1>{{ title }}</h1>{% if text %}<p>{{ text }}</p>{% endif %}</div>{% if caller %}<div class="row">{{ caller() }}</div>{% endif %}</div>{% endmacro %}
 
 {% macro crumbs(items) %}<nav class="crumbs small" aria-label="Pfad">{% for label, href in items %}<a href="{{ href }}">{{ label }}</a>{% endfor %}</nav>{% endmacro %}
@@ -30,6 +33,9 @@
 {% macro link(label, href, kind='') %}<a class="btn {{ kind }}" href="{{ href }}">{{ label }}</a>{% endmacro %}
 {% macro badge(label, kind='') %}<span class="badge {{ kind }}">{{ label }}</span>{% endmacro %}
 {% macro status(s) %}{{ badge(STATUS_NAMES[s], {'active': 'good', 'locked': 'bad', 'waiting': 'warn'}.get(s, '')) }}{% endmacro %}
+
+{# Scorekarte einer Runde: 9 Bahnen je Reihe, Asse eingekreist #}
+{% macro scorecard(lanes) %}<ol class="scores">{% for b in lanes %}<li{% if b.strokes == 1 %} class="ace"{% endif %}><span><span class="hide">Bahn </span>{{ b.nr }}</span><b>{{ b.strokes }}</b><span>Ø {{ b.average|schnitt }}</span></li>{% endfor %}</ol>{% endmacro %}
 
 {# Rückfrage vor dem Löschen, ohne JavaScript: der erste Klick klappt nur auf #}
 {% macro confirm(label, text, action, yes) %}

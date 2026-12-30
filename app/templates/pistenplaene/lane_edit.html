@@ -8,8 +8,8 @@
 <div class="{{ 'cols' if b.height > 800 else 'stack' }}"><section class="stage edit">{{ plan(b, label='Zeichenfläche für Bahn %d'|format(b.nr), edit=true) }}
   <div class="tools needs-js" hidden>
     <div class="row">{{ ui.choice('part', 'Ansicht', [('runs', 'Ganze Bahn'), ('target', 'Lochplan')], 'runs') }}</div>
-    <div class="row"><div class="row">{{ act('−', 'out', **{'aria-label': 'Verkleinern'}) }}{{ act('+', 'in', **{'aria-label': 'Vergrößern'}) }}{{ act('Alles zeigen', 'whole') }}{{ act('↶', 'undo', **{'aria-label': 'Rückgängig'}) }}{{ act('↷', 'redo', **{'aria-label': 'Wiederholen'}) }}</div>
-      <div class="row" data-for="e">{{ act('‹', 'prev', **{'aria-label': 'Voriger Punkt'}) }}<span class="where"></span>{{ act('›', 'next', **{'aria-label': 'Nächster Punkt'}) }}</div>
+    <div class="row"><div class="row">{{ act(ui.icon('minus'), 'out', **{'aria-label': 'Verkleinern'}) }}{{ act(ui.icon('plus'), 'in', **{'aria-label': 'Vergrößern'}) }}{{ act('Alles zeigen', 'whole') }}{{ act(ui.icon('undo-2'), 'undo', **{'aria-label': 'Rückgängig'}) }}{{ act(ui.icon('redo-2'), 'redo', **{'aria-label': 'Wiederholen'}) }}</div>
+      <div class="row" data-for="e">{{ act(ui.icon('chevron-left'), 'prev', **{'aria-label': 'Voriger Punkt'}) }}<span class="where"></span>{{ act(ui.icon('chevron-right'), 'next', **{'aria-label': 'Nächster Punkt'}) }}</div>
       <div class="row" data-for="e n">{{ ui.choice('corner', 'Verlauf der Linie', [('1', 'Gerade'), ('0', 'Bogen'), ('2', 'Übergang')], '1') }}</div>
       <div class="row" data-for="e">{{ act('Punkt löschen', 'remove') }}{{ act('Ab hier neu', 'onward') }}{{ act('Anhängen', 'append') }}{{ act('Gerader Stoß', 'straight') }}{{ act('Neu zeichnen', 'fresh') }}</div>
       <div class="row" data-for="n">{{ act('Punkt zurück', 'back') }}{{ act('Fertig', 'done', 'primary') }}{{ act('Abbrechen', 'cancel') }}</div>
