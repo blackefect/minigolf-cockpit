@@ -19,9 +19,10 @@ MAX_LANES = 36
 KEEP_VERSIONS = 50              # je Bahn
 MAX_UPLOAD = 20 * 1024 * 1024
 
-for name in ("lines", "stroke", "stroke_path", "course_map"):
+for name in ("lines", "stroke", "stroke_path", "course_map", "spots"):
     bp.add_app_template_global(getattr(plan, name), "plan_" + name)
 bp.add_app_template_global(plan.COLORS, "RUN_COLORS")
+bp.add_app_template_global(plan.FIELDS, "TEE_FIELDS")
 bp.add_app_template_global(plan.arts_of, "plan_arts_of")
 bp.add_app_template_global(plan.mirrored, "plan_mirrored")
 bp.add_app_template_global(plan.first_line, "plan_first_line")
@@ -52,10 +53,11 @@ def plans_of(vid=None):
 
 
 def load_lanes(c, nr=None):
-    """Bahnen samt Hintergrund (height, tee, hole, ring, file)."""
+    """Bahnen samt Hintergrund (height, tee, hole, ring, file) und Abschlagfeld (field)."""
     found = db.rows("""SELECT l.*, i.height AS image_height, u.name AS changed_name FROM lanes l LEFT JOIN plan_images i ON i.id = l.image_id
                        LEFT JOIN users u ON u.id = l.changed_by WHERE l.course_id = %s AND (%s::int IS NULL OR l.nr = %s) ORDER BY l.nr""", (c["id"], nr, nr))
-    return [{**b, **plan.background(b["art"], b["image_height"])} for b in found]
+    found = [{**b, **plan.background(b["art"], b["image_height"])} for b in found]
+    return [{**b, "field": plan.tee_field(c["system"], b["art"], b["ring"])} for b in found]
 
 
 def load_lane(c, nr):

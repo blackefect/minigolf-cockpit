@@ -3,7 +3,7 @@
 Zeichenfläche: immer 1000 breit, die Höhe folgt dem Hintergrund.
 Lauf:   {name, farbe, zeigen, text, ablegen, abl, richtung, baelle, mehr: [{k, v}], quelle, dauer, p: [[x, y, Art], ...]}
         Art 0 Bogen: glatte Kurve durch den Punkt, 1 Gerade: Knick wie an der Bande, 2 Übergang: von der Geraden ohne Knick in den Bogen (oder umgekehrt).
-        abl sind Ablegepunkte im Abschlagkreis: 1 ist der Rand, x nach rechts, y in Spielrichtung.
+        abl sind Ablegepunkte im Abschlagfeld (siehe FIELDS): x nach rechts, y in Spielrichtung, beim Kreis ist 1 der Rand.
 Skizze: Liste von {t: "f" Strich | "p" Punkt, c: Farbe, p: [[x, y], ...]}
 Dieselben Kurven rechnet static/plan-lib.js im Browser.
 """
@@ -21,6 +21,9 @@ COLORS = {"#1C9412": "Grün", "#007FD0": "Blau", "#D8000F": "Rot", "#D6006E": "P
 INKS = {"r": "#C8201A", "b": "#1553C0", "s": "#16201B"}
 TEXTS = ("text", "ablegen", "richtung", "baelle", "quelle")
 MAX_PIXELS = 60_000_000
+# Abschlagfeld je Art: Kreis (ring: mit äußerem Ring), Rechteck 50 × 40 cm oder Blech. x, y: wie weit Ablegepunkte reichen; front: so weit läuft das Blech nach vorn weiter
+FIELDS = {"kreis": {"x": 1, "y": 1, "where": "in den Kreis"}, "ring": {"x": 1.42, "y": 1.42, "where": "in den Kreis"},
+          "rechteck": {"x": 1.25, "y": 1, "where": "in das Rechteck"}, "blech": {"x": .6, "y": 1, "front": 1.9, "where": "auf den hinteren Teil des Blechs"}}
 SHAPE = {"name": "Einfache Bahnform", "height": 2000, "tee": [500, 1770], "hole": [500, 480], "way": [], "ring": False}
 
 # Mitgelieferte Bahngrafiken: Schlüssel → {name, height, tee, hole, way, ring}. Beton, Miniaturgolf und Filz zeichnet tools/bahnen.py nach der Norm.
@@ -217,6 +220,18 @@ def background(art, image_height):
         return {"height": image_height, "tee": [500, round(image_height * .9)], "hole": None, "way": [], "ring": False, "file": None}
     a = {"way": [], **ARTS.get(art, SHAPE), "file": f"bahnen/{art}.svg" if art in ARTS else None}
     return {k: a[k] for k in ("height", "tee", "hole", "way", "ring", "file")}
+
+
+def tee_field(system, art, ring=False):
+    """Schlüssel in FIELDS; die Grafik der Bahn geht vor der Art der Anlage."""
+    kind = art.split("/")[0] if art else system
+    return {"miniaturgolf": "rechteck", "filz": "blech"}.get(kind, "ring" if ring else "kreis")
+
+
+def spots(abl, field):
+    """Ablegepunkte, die auch nach einem Wechsel der Grafik im Feld liegen."""
+    f = FIELDS[field]
+    return [(min(max(x, -f["x"]), f["x"]), min(max(y, -f["y"]), f["y"])) for x, y in abl]
 
 
 def first_line(back):

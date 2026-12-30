@@ -336,3 +336,18 @@ def test_joined_lines(admin, sql):
     save(admin, 1, 1, [run(p=[[10, 20, 2], [30, 60, 2], [50, 60, 7]])])
     assert [q[2] for q in sql("SELECT runs FROM lanes WHERE nr = 1")[0]["runs"][0]["p"]] == [1, 2, 1]
     assert admin.c.get(P + "/1/pdf").data.startswith(b"%PDF")
+
+
+def test_tee_field(admin, sql):
+    """Ablegen: Kreis bei Beton, Rechteck bei Miniaturgolf, Blech bei Filz; die Grafik der Bahn geht vor."""
+    from app.pistenplaene import plan
+    assert [plan.tee_field(*q) for q in (("beton", None), ("filz", None), ("filz", "miniaturgolf/01"), ("andere", "filz/03m"), ("cobigolf", "cobigolf/11", True), ("cobigolf", None))] \
+        == ["kreis", "blech", "rechteck", "blech", "ring", "kreis"]
+    assert plan.spots([[1, -1.5], [0, 0]], "blech") == [(.6, -1), (0, 0)]
+    for cid, (system, hint, mark) in enumerate((("beton", "in den Kreis", '<circle class="ring" r="24"/>'), ("miniaturgolf", "in das Rechteck", "H30.0V24"), ("filz", "Teil des Blechs", 'class="ring plate"')), 1):
+        course(admin, system=system)
+        url = f"{P}/{cid}/bahn/1"
+        t = admin.get(url + "/bearbeiten")
+        assert hint in t and mark in t, system
+        assert mark in admin.post(url + "/bearbeiten", version="1", runs=json.dumps([run()]))
+        assert admin.c.get(f"{P}/{cid}/pdf").data.startswith(b"%PDF")

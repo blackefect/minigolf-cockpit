@@ -13,7 +13,9 @@ with sync_playwright() as p:
     br=getattr(p,ENG).launch(); errs=[]; found=[]
     def ctx(w=1280,h=860,dark=False):
         c=br.new_context(viewport={"width":w,"height":h},locale="de-DE",color_scheme="dark" if dark else "light"); g=c.new_page(); g.set_default_timeout(8000)
-        g.on("console",lambda m:m.type=="error" and errs.append(m.text+" "+m.location.get("url","")+" auf "+g.url)); return c,g
+        g.on("console",lambda m:m.type=="error" and errs.append(m.text+" "+m.location.get("url","")+" auf "+g.url))
+        go=g.goto; g.goto=lambda u: (g.wait_for_load_state(), go(u))[1]       # erst fertig laden: Ein abgebrochenes Laden meldet WebKit als Fehler
+        return c,g
     c,g=ctx(); g.goto(f"{URL}/einrichten?code={CODE}"); g.screenshot(path=f"/out/{ENG}-setup.png")
     for k,v in dict(name="Ada Admin",username="ada",password=PW,repeat=PW).items(): g.fill(f"[name={k}]",v)
     g.click("main button"); expect(g.locator("h1")).to_have_text("Hallo Ada Admin")
@@ -84,11 +86,19 @@ with sync_playwright() as p:
     with g.expect_download(timeout=30000) as dl: g.click("text=PDF herunterladen")
     dl.value.save_as(f"/out/{ENG}-godesberg.pdf")
     # Freie Reihenfolge: nach dem Anlegen gleich alle Grafiken wählen, die Vorschau folgt der Auswahl
-    g.goto(URL+"/anlagen/neu"); g.fill("[name=name]","Bodendorf"); g.click("button:has-text('Anlage anlegen')"); g.goto(URL+"/pistenplaene/neu"); g.select_option("[name=venue]",label="Bodendorf"); g.select_option("[name=system]","miniaturgolf"); g.click("button:has-text('Pistenplan anlegen')"); expect(g.locator("h1")).to_have_text("Grafiken der Bahnen")
+    g.goto(URL+"/anlagen/neu"); g.fill("[name=name]","Bodendorf"); g.click("button:has-text('Anlage anlegen')"); expect(g.locator("h1")).to_have_text("Bodendorf"); g.wait_for_load_state(); g.goto(URL+"/pistenplaene/neu"); g.select_option("[name=venue]",label="Bodendorf"); g.select_option("[name=system]","miniaturgolf"); g.click("button:has-text('Pistenplan anlegen')"); expect(g.locator("h1")).to_have_text("Grafiken der Bahnen")
     for n,k in ((1,"05"),(2,"18"),(3,"11")): g.select_option(f"[name=art_{n}]","miniaturgolf/"+k)
     pre=g.locator(".tiles li").nth(1); expect(pre.locator("image")).to_have_attribute("href",re.compile("miniaturgolf/18.svg")); assert g.request.get(URL+pre.locator("image").get_attribute("href")).status==200; g.select_option("[name=art_2]",""); expect(pre.locator("image")).to_have_count(0); expect(pre.locator(".lane")).to_have_count(1); g.select_option("[name=art_2]","miniaturgolf/18")
     g.screenshot(path=f"/out/{ENG}-hell-grafiken-neu.png"); g.click("text=Grafiken speichern"); expect(g.locator(".note.ok")).to_contain_text("3 Bahnen"); expect(g.locator(".tiles image")).to_have_count(3)
     g.click("text=Bahn 2 >> nth=0"); g.click("text=Plan bearbeiten"); g.click("text=+ Neuer Lauf"); assert len(runs(g)[0]["p"])==3; g.click("text=Plan speichern"); expect(g.locator(".plan .run")).to_have_count(1)
+    # Abschlagfeld: Rechteck bei Miniaturgolf, Blech bei Filz; Tippen daneben landet am Rand, noch einmal tippen entfernt
+    def tee(sys,x,y):
+        box=g.locator(".place-edit .spots"); abl=lambda: runs(g)[0]["abl"]; box.click(position={"x":55+x*26.4,"y":(67.1 if sys=="filz" else 55)-y*26.4}); a=abl(); g.locator(".place-edit").screenshot(path=f"/out/{ENG}-feld-{sys}.png"); return a
+    g.goto(URL+"/pistenplaene/2/bahn/2/bearbeiten"); a=tee("miniaturgolf",1.8,-.8); assert len(a)==1 and abs(a[0][0]-1.25)<.01 and abs(a[0][1]+.8)<.05,a; assert len(tee("miniaturgolf",-1,.6))==2; assert len(tee("miniaturgolf",-1,.6))==1; tee("miniaturgolf",0,0); g.click("text=Plan speichern"); expect(g.locator(".place-at .spots g circle")).to_have_count(2); g.screenshot(path=f"/out/{ENG}-feld-seite.png")
+    g.goto(URL+"/pistenplaene/neu"); g.select_option("[name=venue]",label="Bodendorf"); g.select_option("[name=system]","filz"); g.click("button:has-text('Pistenplan anlegen')"); g.select_option("[name=art_1]","filz/01"); g.click("text=Grafiken speichern"); expect(g.locator("h1")).to_have_text("Bodendorf · Filz"); fid=re.search(r"pistenplaene/(\d+)",g.url)[1]
+    g.goto(URL+f"/pistenplaene/{fid}/bahn/1/bearbeiten"); g.click("text=+ Neuer Lauf"); a=tee("filz",.1,1.5); assert a==[[0,1]],a; a=tee("filz",.5,-.5); assert len(a)==2 and abs(a[1][0]-.5)<.05,a; g.click("text=Plan speichern"); expect(g.locator(".place-at .plate")).to_have_count(1)
+    with g.expect_download(timeout=30000) as dl: g.goto(URL+f"/pistenplaene/{fid}") and g.click("text=PDF herunterladen")
+    dl.value.save_as(f"/out/{ENG}-filz.pdf"); g.goto(URL+f"/pistenplaene/{fid}/bearbeiten"); g.click("summary"); g.click("text=Endgültig löschen"); expect(g.locator("h1")).to_have_text("Pistenpläne"); g.wait_for_load_state()       # sonst bricht der nächste Sprung das Laden ab, und WebKit meldet Fehler
     g.goto(URL+"/pistenplaene/neu"); g.select_option("[name=venue]",label="Godesberg, Bonn"); g.fill("[name=name]","Turnier 2027"); g.click("button:has-text('Pistenplan anlegen')"); expect(g.locator("h1")).to_have_text("Godesberg · Turnier 2027")
     g.goto(URL+"/pistenplaene/"); assert g.locator("h2").all_inner_texts()==["Bodendorf","Godesberg Bonn"] and g.locator(".list b").all_inner_texts()==["Miniaturgolf (Eternit)","Beton","Turnier 2027"]
     st=c.storage_state(); pages={"v-liste":"/anlagen/","v-anlage":"/anlagen/1","v-edit":"/anlagen/1/bearbeiten","plan-neu":"/pistenplaene/neu","grafiken":"/pistenplaene/2/grafiken","start":"/","anlagen":"/pistenplaene/","anlage":"/pistenplaene/1","anlage-edit":"/pistenplaene/1/bearbeiten","bahn":"/pistenplaene/1/bahn/1","bahn-edit":"/pistenplaene/1/bahn/1/bearbeiten","bahn-foto":"/pistenplaene/1/bahn/3/bearbeiten","fassungen":"/pistenplaene/1/bahn/1/fassungen","lageplan":"/pistenplaene/1/lageplan","bahn13":"/pistenplaene/1/bahn/13","bahn13-edit":"/pistenplaene/1/bahn/13/bearbeiten","konto":"/konto","benutzer":"/verwaltung/benutzer","benutzer-neu":"/verwaltung/benutzer/neu","benutzer-1":"/verwaltung/benutzer/2","gruppen":"/verwaltung/gruppen","gruppe":"/verwaltung/gruppen/1","rollen":"/verwaltung/rollen","rolle":"/verwaltung/rollen/1","einstellungen":"/verwaltung/einstellungen","email":"/verwaltung/e-mail","design":"/verwaltung/design"}

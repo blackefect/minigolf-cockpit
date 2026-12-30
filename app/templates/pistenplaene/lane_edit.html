@@ -20,7 +20,7 @@
     {{ ui.field('r_text', 'Beschreibung', required=none, rows=3, maxlength=4000) }}
     {{ ui.field('r_baelle', 'Bälle', required=none, rows=2, maxlength=4000) }}
     {{ ui.field('r_richtung', 'Richtung', required=none, maxlength=4000) }}
-    <div class="place-edit">{{ ui.field('r_ablegen', 'Ablegen', required=none, maxlength=4000, hint='Tippe in den Kreis, um Ablegepunkte zu setzen oder zu entfernen. Oben ist in Spielrichtung.') }}{{ spots([], b.ring, edit=true) }}</div>
+    <div class="place-edit">{{ ui.field('r_ablegen', 'Ablegen', required=none, maxlength=4000, hint='Tippe ' ~ TEE_FIELDS[b.field].where ~ ', um Ablegepunkte zu setzen oder zu entfernen. Oben ist in Spielrichtung.') }}{{ spots([], b.field, edit=true) }}</div>
     {{ ui.field('r_mehr', 'Eigene Angaben', required=none, rows=2, maxlength=4000, hint='Je Zeile eine, zum Beispiel „Schläger: hart“') }}
     <div class="field"><b>Farbe</b>{{ ui.choice('r_farbe', 'Farbe', RUN_COLORS.items(), '', dots=true) }}</div>
     {{ ui.field('r_dauer', 'Dauer in Sekunden', type='number', required=none, min='0.5', max=60, step='0.1', hint='So lange rollt der Ball') }}

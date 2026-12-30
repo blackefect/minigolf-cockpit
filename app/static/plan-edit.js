@@ -101,6 +101,7 @@ function buttons() {
     n: (fresh.length ? `Tippe, wohin die Linie als Nächstes ${pen ? 'gerade' : 'im Bogen'} läuft. ` : 'Tippe zuerst auf den Abschlag. ') + (HOLE ? 'Am Loch ist sie fertig.' : 'Zum Schluss „Fertig“.'),
     s: 'Zeichne frei mit Finger oder Maus, zum Beispiel Hindernisse auf einem Foto.' }[mode] ?? '';
 }
+const field = $('.spots').dataset, inField = q => [clamp(q[0], -field.x, +field.x), clamp(q[1], -field.y, +field.y)];      // Abschlagfeld, siehe FIELDS in plan.py
 function panel() {
   const r = run();
   $('#run-list').replaceChildren(...S.runs.map((q, i) => {
@@ -113,7 +114,7 @@ function panel() {
   FIELDS.forEach(k => { if (el['r_' + k].value !== r[k]) el['r_' + k].value = r[k]; });
   el.r_dauer.value = r.dauer; el.r_zeigen.checked = r.zeigen; el.r_mehr.value = more(r);
   document.querySelectorAll('[name=r_farbe]').forEach(q => { q.checked = q.value === r.farbe; q.disabled = S.runs.length <= COLORS.length && S.runs.some(o => o !== r && o.farbe === q.value); });
-  $('.spots g').replaceChildren(...r.abl.map(q => node('circle', { cx: q[0] * 24, cy: -q[1] * 24, r: 7.5 })));
+  $('.spots g').replaceChildren(...r.abl.map(inField).map(q => node('circle', { cx: q[0] * 24, cy: -q[1] * 24, r: 7.5 })));
 }
 function refresh() { panel(); draw(); buttons(); }
 function setMode(m) {
@@ -272,10 +273,11 @@ form.addEventListener('input', e => {
   if (key === 'name') $(`[name=run][value="${cur}"]`).nextSibling.lastChild.textContent = r.name || 'Ohne Namen';
 });
 $('.spots').addEventListener('click', e => {
-  const b = e.currentTarget.getBoundingClientRect(), max = $('.spots').dataset.ring ? 1.42 : 1;
-  let q = [((e.clientX - b.left) / b.width * 100 - 50) / 24, -((e.clientY - b.top) / b.height * 100 - 50) / 24];
-  const r = run(), near = r.abl.findIndex(o => dist(o, q) < .4), l = Math.hypot(...q);
-  if (l > max) q = q.map(v => v * max / l);
+  const o = new DOMPoint(e.clientX, e.clientY).matrixTransform(e.currentTarget.getScreenCTM().inverse());
+  let q = [o.x / 24, -o.y / 24];
+  const r = run(), near = r.abl.findIndex(o => dist(inField(o), q) < .4), l = Math.hypot(...q), round = ['kreis', 'ring'].includes(field.field);
+  if (!round) q = inField(q);
+  else if (l > field.x) q = q.map(v => v * field.x / l);
   q = q.map(v => Math.abs(v) < .18 ? 0 : Math.round(v * 100) / 100);
   if (near < 0 && r.abl.length >= 20) return;
   commit(); if (near >= 0) r.abl.splice(near, 1); else r.abl.push(q);

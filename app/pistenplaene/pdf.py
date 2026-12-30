@@ -97,14 +97,23 @@ class Column:
             self.y += h
 
 
-def spots(pdf, run, ring, x, y):
-    """Abschlagkreis mit Ablegepunkten, Mittelpunkt x, y."""
+def spots(pdf, run, field, x, y):
+    """Abschlagfeld mit Ablegepunkten, Mittelpunkt x, y; 2,2 mm sind der Radius des Kreises."""
+    f = plan.FIELDS[field]
+    w, h = f["x"] * 2.2, f["y"] * 2.2
     pdf.set_draw_color(*INK)
     pdf.set_line_width(.35)
-    for r in (2.2, 3.1) if ring else (2.2,):
-        pdf.circle(x, y, r)
+    if f.get("front"):
+        pdf.set_fill_color(225)
+        pdf.rect(x - w, y - f["front"] * 2.2, 2 * w, f["front"] * 2.2 + h, style="DF")
+        pdf.line(x - w, y - h, x + w, y - h)
+    elif field == "rechteck":
+        pdf.rect(x - w, y - h, 2 * w, 2 * h)
+    else:
+        for r in (2.2, 3.1) if field == "ring" else (2.2,):
+            pdf.circle(x, y, r)
     pdf.set_fill_color(*INK)
-    for q in run["abl"]:
+    for q in plan.spots(run["abl"], field):
         pdf.circle(x + q[0] * 2.2, y - q[1] * 2.2, .7, style="F")
 
 
@@ -139,9 +148,9 @@ def lane_block(pdf, b, images, x, y, w, draw, flow=False):
                 body.room(7)
                 top = body.y
                 if draw:
-                    spots(pdf, r, b["ring"], body.x + body.w - 3.6, top + 3.4)
+                    spots(pdf, r, b["field"], body.x + body.w - 3.6, top + (4.4 if b["field"] == "blech" else 3.4))
             narrow = Column(pdf, body.x, top, body.w - (9 if r["abl"] else 0), draw, flow)
-            narrow.text("Ablegen: " + (r["ablegen"] or "siehe Kreis"))
+            narrow.text("Ablegen: " + (r["ablegen"] or "siehe Skizze"))
             narrow.text(r["richtung"] and f"Richtung: {r['richtung']}")
             body.y = max(narrow.y, top + 7) if r["abl"] and narrow.y >= top else narrow.y
         for label, value in (("Richtung", "" if r["abl"] or r["ablegen"] else r["richtung"]), ("Bälle", r["baelle"]), *((m["k"] or "Angabe", m["v"]) for m in r["mehr"])):
