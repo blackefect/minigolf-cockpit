@@ -1,0 +1,7 @@
+{% extends 'narrow.html' %}{% block title %}Registrieren{% endblock %}
+{% block content %}<div class="card"><h1>Registrieren</h1><p class="muted">Du bekommst eine E-Mail mit einem Link. Dort setzt du dein Passwort.</p>
+<form method="post" class="form">
+  {{ ui.field('name', 'Name', f.name, required=true, autocomplete='name', maxlength=80) }}
+  {{ ui.field('email', 'E-Mail-Adresse', f.email, type='email', required=true, autocomplete='email') }}
+  {{ ui.button('Registrieren', 'primary wide') }}
+</form><p class="small">Schon ein Konto? <a href="{{ url_for('auth.login') }}">Anmelden</a></p></div>{% endblock %}

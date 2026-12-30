@@ -1,0 +1,6 @@
+{% extends 'admin/base.html' %}{% block title %}{{ role.name or 'Rolle anlegen' }}{% endblock %}
+{% block content %}<section class="card"><h2>{{ role.name or 'Rolle anlegen' }}</h2>{% if used %}<p class="note">Änderungen gelten sofort für: {{ used|map(attribute='name')|join(', ') }}</p>{% endif %}
+<form method="post" class="form">{{ ui.field('name', 'Name', f.name if f else role.name, required=true, maxlength=60) }}{{ ui.field('description', 'Beschreibung', f.description if f else role.description, maxlength=300) }}
+<fieldset><legend>Erlaubt</legend>{% for a, n in ACTIONS.items() %}{{ ui.check('actions', n, a in actions, a, 'Gehört immer dazu' if a == 'ansehen' else '', disabled=(a == 'ansehen')) }}{% endfor %}</fieldset>
+<div class="row">{{ ui.button('Rolle speichern') }}{{ ui.link('Abbrechen', url_for('admin.roles')) }}</div></form></section>
+{% if rid %}{{ ui.confirm('Rolle löschen', 'Das geht nur, wenn keine Gruppe die Rolle benutzt.', url_for('admin.role_delete', rid=rid), 'Endgültig löschen') }}{% endif %}{% endblock %}

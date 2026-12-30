@@ -1,0 +1,2 @@
+{% extends 'narrow.html' %}{% block title %}Link ungültig{% endblock %}
+{% block content %}<div class="card"><h1>Dieser Link gilt nicht mehr</h1><p>Er ist abgelaufen oder wurde schon benutzt. Lass dir einen neuen schicken.</p><div class="row">{{ ui.link('Neuen Link anfordern', url_for('auth.forgot'), 'primary') }}{{ ui.link('Zur Anmeldung', url_for('auth.login')) }}</div></div>{% endblock %}

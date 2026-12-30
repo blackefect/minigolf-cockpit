@@ -1,0 +1,1 @@
+{% if user.is_admin %}<fieldset><legend>Gruppen</legend>{% if groups %}<div class="checks">{% for x in groups %}{{ ui.check('groups', x.name, x.id in chosen, x.id, x.description) }}{% endfor %}</div>{% else %}<p class="muted">Noch keine Gruppe angelegt.</p>{% endif %}</fieldset>{% endif %}

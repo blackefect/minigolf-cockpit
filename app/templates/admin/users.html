@@ -1,0 +1,7 @@
+{% extends 'admin/base.html' %}{% block title %}Benutzer{% endblock %}
+{% block content %}
+{% if waiting and status != 'waiting' %}<p class="note warn">{{ waiting }} {{ 'Konto wartet' if waiting == 1 else 'Konten warten' }} auf Freischaltung. <a href="{{ url_for('admin.users', status='waiting') }}">Ansehen</a></p>{% endif %}
+<div class="head"><form class="row" role="search">{{ ui.field('q', 'Suche', q, type='search', placeholder='Name oder E-Mail') }}{{ ui.select('status', 'Status', [('', 'Alle')] + STATUS.items()|list, status) }}<div class="field"><span aria-hidden="true">&nbsp;</span>{{ ui.button('Suchen', '') }}</div></form>
+{% if can('benutzer', 'anlegen') %}{{ ui.link('Konto anlegen', url_for('admin.user_new'), 'primary') }}{% endif %}</div>
+<div class="card flush">{% if users %}<ul class="list">{% for u in users %}<li><a href="{{ url_for('admin.user', uid=u.id) }}"><span><b>{{ u.name }}</b><span class="muted small">{{ [u.username, u.email]|select|join(' · ') }}{% if u.groups %} · {{ u.groups|join(', ') }}{% endif %}</span></span>
+  <span class="row">{% if u.is_admin %}{{ ui.badge('Administrator') }}{% endif %}{{ ui.status(u.status) }}</span></a></li>{% endfor %}</ul>{% else %}<div class="empty"><p class="muted">Kein Konto passt zu dieser Suche.</p></div>{% endif %}</div>{% endblock %}

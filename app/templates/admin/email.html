@@ -1,0 +1,10 @@
+{% extends 'admin/base.html' %}{% block title %}E-Mail{% endblock %}
+{% block content %}<div class="cols"><section class="card"><h2>Mailserver</h2><p class="muted">Für Registrierung, Einladungen und vergessene Passwörter. Die Daten bekommst du von deinem E-Mail-Anbieter.</p><form method="post" class="form">
+  <div class="pair">{{ ui.field('smtp_host', 'Server (SMTP)', s.smtp_host, required=true, placeholder='smtp.example.org', autocapitalize='none') }}{{ ui.field('smtp_port', 'Port', s.smtp_port, type='number', required=true, min=1, max=65535) }}</div>
+  {{ ui.select('smtp_security', 'Verschlüsselung', SECURITY.items(), s.smtp_security) }}
+  {{ ui.field('smtp_user', 'Benutzername', s.smtp_user, autocomplete='off', autocapitalize='none') }}
+  {{ ui.field('smtp_password', 'Passwort', type='password', autocomplete='new-password', hint='Gespeichert. Leer lassen, um es zu behalten.' if has_password else 'Wird verschlüsselt gespeichert.') }}
+  {{ ui.field('mail_from', 'Absenderadresse', s.mail_from, type='email', required=true) }}
+  {{ ui.field('mail_name', 'Absendername', s.mail_name, maxlength=80, hint='Leer: Name der App') }}
+  <div>{{ ui.button('Speichern') }}</div></form></section>
+<section class="card"><h2>Testen</h2>{% if mail_ready %}<form method="post" action="{{ url_for('admin.email_test') }}" class="form">{{ ui.field('to', 'Empfänger', user.email, type='email', required=true) }}<div>{{ ui.button('Test-E-Mail senden', '') }}</div></form>{% else %}<p class="muted">Speichere zuerst die Angaben. Danach kannst du hier eine Test-E-Mail senden.</p>{% endif %}</section></div>{% endblock %}

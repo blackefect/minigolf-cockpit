@@ -1,0 +1,20 @@
+# Automatische Tests in einer eigenen Wegwerf-Umgebung: siehe README
+name: cockpit-unit
+
+services:
+  test:
+    build: { context: ., target: test }
+    environment:
+      DATABASE_URL: postgresql://cockpit:test@db/cockpit
+      SECRET_KEY: nur-fuer-tests
+      SETUP_CODE: setup-test
+    depends_on:
+      db: { condition: service_healthy }
+  db:
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: cockpit, POSTGRES_DB: cockpit, POSTGRES_PASSWORD: test }
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cockpit -d cockpit"]
+      interval: 1s
+      retries: 30

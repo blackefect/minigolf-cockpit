@@ -1,0 +1,44 @@
+name: cockpit
+
+services:
+  app:
+    build: { context: ., target: app }
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://cockpit:${DB_PASSWORD:?fehlt, siehe init-env.sh}@db/cockpit
+      SECRET_KEY: ${SECRET_KEY:?fehlt, siehe init-env.sh}
+      SETUP_CODE: ${SETUP_CODE:?fehlt, siehe init-env.sh}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+    ports: ["${APP_PORT:-8080}:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+      start_interval: 1s
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cockpit
+      POSTGRES_DB: cockpit
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?fehlt, siehe init-env.sh}
+    volumes: ["dbdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cockpit -d cockpit"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+
+volumes:
+  dbdata:

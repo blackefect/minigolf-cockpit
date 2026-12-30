@@ -1,0 +1,4 @@
+{% extends 'admin/base.html' %}{% block title %}Rollen{% endblock %}
+{% block content %}<div class="head"><p>Eine Rolle legt fest, was man in einem Modul tun darf. Zugeteilt wird sie in den Gruppen.</p>{{ ui.link('Rolle anlegen', url_for('admin.role'), 'primary') }}</div>
+<div class="card flush"><ul class="list">{% for r in roles %}<li><a href="{{ url_for('admin.role', rid=r.id) }}"><span><b>{{ r.name }}</b><span class="muted small">{{ 'In %d Gruppe%s'|format(r.used, '' if r.used == 1 else 'n') if r.used else 'Noch keiner Gruppe zugeteilt' }}{% if r.description %} · {{ r.description }}{% endif %}</span></span>
+  <span class="row">{% for a, n in ACTIONS.items() if a in r.actions %}{{ ui.badge(n) }}{% endfor %}</span></a></li>{% endfor %}</ul></div>{% endblock %}

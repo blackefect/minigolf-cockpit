@@ -1,0 +1,19 @@
+{% extends 'admin/base.html' %}{% block title %}{{ u.name }}{% endblock %}
+{% block content %}{% set chosen = member %}
+<div class="head"><div class="row"><h2>{{ u.name }}</h2>{% if u.is_admin %}{{ ui.badge('Administrator') }}{% endif %}{{ ui.status(u.status) }}</div>
+{% if editable %}<form method="post" action="{{ url_for('admin.user_status', uid=u.id) }}">{% if u.status == 'waiting' %}{{ ui.button('Freischalten', 'primary', name='to', value='active') }}{% elif u.status == 'locked' %}{{ ui.button('Entsperren', 'primary', name='to', value='active') }}{% elif u.id != user.id %}{{ ui.button('Sperren', '', name='to', value='locked') }}{% endif %}</form>{% endif %}</div>
+<div class="cols"><div class="stack">
+{% if editable %}<section class="card"><h2>Angaben</h2><form method="post" class="form">
+  {{ ui.field('name', 'Name', f.name or u.name, required=true, maxlength=80, autocomplete='off') }}
+  {{ ui.field('username', 'Benutzername', f.username if f else u.username, autocomplete='off', autocapitalize='none') }}
+  {{ ui.field('email', 'E-Mail-Adresse', f.email if f else u.email, type='email', autocomplete='off') }}
+  {% include 'admin/_groups.html' %}
+  {% if user.is_admin %}{{ ui.check('is_admin', 'Administrator', u.is_admin, hint='Darf alles, auch Einstellungen, Gruppen und Rollen') }}{% endif %}
+  <div>{{ ui.button('Speichern') }}</div></form></section>
+{% if u.id != user.id and u.status != 'locked' %}<section class="card"><h2>Passwort</h2>
+  {% if u.email and mail_ready %}<form method="post" action="{{ url_for('admin.user_password', uid=u.id) }}">{{ ui.button('Einladung erneut senden' if u.status == 'invited' else 'Link per E-Mail senden', '', name='how', value='mail') }}</form>{% endif %}
+  <form method="post" class="form" action="{{ url_for('admin.user_password', uid=u.id) }}">{{ ui.field('password', 'Neues Startpasswort', required=true, minlength=MIN_PASSWORD, autocomplete='off', hint='Mindestens %d Zeichen. Muss beim nächsten Anmelden geändert werden.'|format(MIN_PASSWORD)) }}<div>{{ ui.button('Startpasswort setzen', '') }}</div></form></section>{% endif %}
+{% elif u.is_admin %}<p class="note">Administratoren kann nur ein Administrator ändern.</p>{% endif %}</div>
+<div class="stack"><section class="card"><h2>Rechte</h2>{% if u.is_admin %}<p>Administratoren dürfen alles.</p>{% else %}{{ ui.rights(rights) }}{% endif %}</section>
+<section class="card"><h2>Konto</h2><dl class="facts"><dt>Herkunft</dt><dd>{{ ORIGIN[u.origin] }}</dd><dt>Angelegt</dt><dd>{{ u.created|datum }}</dd><dt>Letzte Anmeldung</dt><dd>{{ u.last_login|datum }}</dd></dl>
+{% if u.id != user.id and can('benutzer', 'loeschen') and (user.is_admin or not u.is_admin) %}{{ ui.confirm('Konto löschen', 'Das Konto von ' ~ u.name ~ ' wird endgültig gelöscht.', url_for('admin.user_delete', uid=u.id), 'Endgültig löschen') }}{% endif %}</section></div></div>{% endblock %}

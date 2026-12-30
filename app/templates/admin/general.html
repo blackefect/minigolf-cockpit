@@ -1,0 +1,9 @@
+{% extends 'admin/base.html' %}{% block title %}Einstellungen{% endblock %}
+{% block content %}<form method="post" class="stack"><section class="card"><h2>Allgemein</h2><div class="form">
+  {{ ui.field('app_name', 'Name der App', s.app_name, required=true, maxlength=40) }}
+  {{ ui.field('base_url', 'Adresse der App', s.base_url, type='url', required=true, hint='So beginnen die Links in E-Mails, zum Beispiel https://minigolf.example.org') }}</div></section>
+<section class="card"><h2>Registrierung</h2>{% if not mail_ready %}<p class="note warn">Registrieren geht erst, wenn der E-Mail-Versand eingerichtet ist. <a href="{{ url_for('admin.email') }}">Jetzt einrichten</a></p>{% endif %}<div class="form">
+  {{ ui.check('registration', 'Registrierung per E-Mail erlauben', s.registration in (true, '1'), hint='Auf der Anmeldeseite erscheint dann „Registrieren“.') }}
+  {{ ui.check('approval', 'Neue Konten einzeln freischalten', s.approval in (true, '1'), hint='Ohne Häkchen kann sich jeder anmelden, der seine E-Mail-Adresse bestätigt hat.') }}
+  {{ ui.select('default_group', 'Gruppe für neue Konten', group_options, s.default_group or '', 'Bestimmt, was selbst registrierte Konten dürfen') }}</div></section>
+<div>{{ ui.button('Einstellungen speichern') }}</div></form>{% endblock %}

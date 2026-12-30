@@ -1,0 +1,13 @@
+{% extends 'admin/base.html' %}{% block title %}Konto anlegen{% endblock %}
+{% block content %}<section class="card"><h2>Konto anlegen</h2>
+<nav class="tabs" aria-label="Art des Kontos">{% for k, n in [('lokal', 'Lokales Konto'), ('email', 'Per E-Mail einladen')] %}<a href="{{ url_for('admin.user_new', art=k) }}"{% if kind == k %} aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}</nav>
+{% if kind == 'email' and not mail_ready %}<p class="note warn">Dafür muss zuerst der E-Mail-Versand eingerichtet sein.{% if user.is_admin %} <a href="{{ url_for('admin.email') }}">Jetzt einrichten</a>{% endif %}</p>{% else %}
+<p class="muted">{{ 'Anmeldung mit Benutzername und einem Startpasswort, das du weitergibst. Eine E-Mail-Adresse ist nicht nötig.' if kind == 'lokal' else 'Die Person bekommt einen Link und setzt ihr Passwort selbst. Der Link gilt drei Tage.' }}</p>
+<form method="post" class="form"><input type="hidden" name="kind" value="{{ kind }}">
+  {{ ui.field('name', 'Name', f.name, required=true, maxlength=80, autocomplete='off') }}
+  {% if kind == 'lokal' %}{{ ui.field('username', 'Benutzername', f.username, required=true, hint='Kleinbuchstaben, Ziffern, Punkt, Binde- und Unterstrich', autocomplete='off', autocapitalize='none') }}
+  {{ ui.field('password', 'Startpasswort', suggestion, required=true, hint='Vorschlag, du kannst ihn ändern. Muss beim ersten Anmelden geändert werden.', autocomplete='off', minlength=MIN_PASSWORD) }}
+  {{ ui.field('email', 'E-Mail-Adresse', f.email, type='email', autocomplete='off') }}
+  {% else %}{{ ui.field('email', 'E-Mail-Adresse', f.email, type='email', required=true, autocomplete='off') }}{% endif %}
+  {% include 'admin/_groups.html' %}
+  <div class="row">{{ ui.button('Konto anlegen' if kind == 'lokal' else 'Einladung senden') }}{{ ui.link('Abbrechen', url_for('admin.users')) }}</div></form>{% endif %}</section>{% endblock %}

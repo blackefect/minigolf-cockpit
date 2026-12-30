@@ -1,0 +1,28 @@
+{# Bausteine. Jede Seite setzt sich nur hieraus zusammen; Beispiele: Verwaltung → Design #}
+{% macro head(title, text='') %}<div class="head"><div><h1>{{ title }}</h1>{% if text %}<p>{{ text }}</p>{% endif %}</div>{% if caller %}<div class="row">{{ caller() }}</div>{% endif %}</div>{% endmacro %}
+
+{% macro field(name, label, value='', type='text', hint='', required=false, rows=0) %}
+<div class="field"><label for="f_{{ name }}">{{ label }}{% if not required and type != 'search' %} <small>optional</small>{% endif %}</label>
+  {% if rows %}<textarea id="f_{{ name }}" name="{{ name }}" rows="{{ rows }}" {{ kwargs|xmlattr }}{% if hint %} aria-describedby="h_{{ name }}"{% endif %}>{{ value or '' }}</textarea>
+  {% else %}<input id="f_{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ value if value is not none else '' }}"{{ ' required' if required }}{% if hint %} aria-describedby="h_{{ name }}"{% endif %}{{ kwargs|xmlattr }}>{% endif %}
+  {% if hint %}<small id="h_{{ name }}">{{ hint }}</small>{% endif %}</div>{% endmacro %}
+
+{% macro select(name, label, options, value='', hint='', hidden_label=false) %}
+<div class="field"><label for="f_{{ name }}"{% if hidden_label %} class="hide"{% endif %}>{{ label }}</label>
+  <select id="f_{{ name }}" name="{{ name }}"{% if hint %} aria-describedby="h_{{ name }}"{% endif %}>{% for k, v in options %}<option value="{{ k }}"{{ ' selected' if k|string == value|string }}>{{ v }}</option>{% endfor %}</select>
+  {% if hint %}<small id="h_{{ name }}">{{ hint }}</small>{% endif %}</div>{% endmacro %}
+
+{% macro check(name, label, checked=false, value='1', hint='', disabled=false) %}
+<label class="check"><input type="checkbox" name="{{ name }}" value="{{ value }}"{{ ' checked' if checked }}{{ ' disabled' if disabled }}><span>{{ label }}{% if hint %}<small>{{ hint }}</small>{% endif %}</span></label>{% endmacro %}
+
+{% macro button(label, kind='primary') %}<button class="btn {{ kind }}"{{ kwargs|xmlattr }}>{{ label }}</button>{% endmacro %}
+{% macro link(label, href, kind='') %}<a class="btn {{ kind }}" href="{{ href }}">{{ label }}</a>{% endmacro %}
+{% macro badge(label, kind='') %}<span class="badge {{ kind }}">{{ label }}</span>{% endmacro %}
+{% macro status(s) %}{{ badge(STATUS_NAMES[s], {'active': 'good', 'locked': 'bad', 'waiting': 'warn'}.get(s, '')) }}{% endmacro %}
+
+{# Rückfrage vor dem Löschen, ohne JavaScript: der erste Klick klappt nur auf #}
+{% macro confirm(label, text, action, yes) %}
+<details class="confirm"><summary class="btn">{{ label }}</summary><div><p>{{ text }}</p><form method="post" action="{{ action }}">{{ button(yes, 'danger') }}</form></div></details>{% endmacro %}
+
+{% macro rights(r) %}{% if r %}<dl class="facts">{% for m, actions in r.items() %}<dt>{{ MODULE_NAMES[m] }}</dt><dd>{% for a, n in ACTION_NAMES.items() if a in actions %}{{ n }}{{ ', ' if not loop.last }}{% endfor %}</dd>{% endfor %}</dl>
+{% else %}<p class="muted">Noch keine. Rechte kommen über Gruppen.</p>{% endif %}{% endmacro %}

@@ -1,0 +1,7 @@
+{% extends 'narrow.html' %}{% block title %}Passwort vergessen{% endblock %}
+{% block content %}<div class="card"><h1>Passwort vergessen</h1>
+{% if mail_ready %}<form method="post" class="form">
+  {{ ui.field('email', 'E-Mail-Adresse', f.email, type='email', required=true, autocomplete='email', hint='Ohne hinterlegte E-Mail-Adresse hilft dir ein Administrator.') }}
+  {{ ui.button('Link anfordern', 'primary wide') }}
+</form>{% else %}<p>Bitte wende dich an einen Administrator. Er kann dir ein neues Passwort geben.</p>{% endif %}
+<p class="small"><a href="{{ url_for('auth.login') }}">Zurück zur Anmeldung</a></p></div>{% endblock %}

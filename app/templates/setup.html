@@ -1,0 +1,10 @@
+{% extends 'narrow.html' %}{% block title %}Einrichtung{% endblock %}
+{% block content %}<div class="card"><h1>Einrichtung</h1><p class="muted">Lege das erste Konto an. Es ist Administrator und darf alles einstellen.</p>
+<form method="post" class="form">
+  {{ ui.field('code', 'Einrichtungscode', code, required=true, hint='Steht auf dem Server in der Datei .env (SETUP_CODE).', autocomplete='off') }}
+  {{ ui.field('name', 'Dein Name', f.name, required=true, autocomplete='name') }}
+  {{ ui.field('username', 'Benutzername', f.username, required=true, autocomplete='username', autocapitalize='none') }}
+  {{ ui.field('password', 'Passwort', type='password', required=true, hint='Mindestens %d Zeichen'|format(MIN_PASSWORD), minlength=MIN_PASSWORD, autocomplete='new-password') }}
+  {{ ui.field('repeat', 'Passwort wiederholen', type='password', required=true, autocomplete='new-password') }}
+  {{ ui.button('Konto anlegen', 'primary wide') }}
+</form></div>{% endblock %}

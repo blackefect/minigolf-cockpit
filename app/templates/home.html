@@ -1,0 +1,5 @@
+{% extends 'base.html' %}{% block title %}Start{% endblock %}
+{% block top %}{{ ui.head('Hallo ' ~ user.name) }}{% endblock %}
+{% block content %}{% set mine = MODULES.values()|rejectattr('admin')|selectattr('key', 'in', visible)|list %}
+{% if mine %}<div class="modules">{% for m in mine %}<a class="card" href="{{ url_for(m.endpoint) }}"><b>{{ m.name }}</b><span class="muted">{{ m.description }}</span></a>{% endfor %}</div>
+{% else %}<div class="card empty"><h2>Noch nichts freigegeben</h2><p class="muted">Dein Konto ist eingerichtet, gehört aber noch zu keiner Gruppe mit Rechten. Ein Administrator kann das ändern.</p></div>{% endif %}{% endblock %}

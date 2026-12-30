@@ -1,0 +1,80 @@
+"""Rechte: Module, Aktionen und die Prüfung.
+
+Ein neues Modul trägt sich hier in MODULES ein und schützt seine Seiten mit @requires("schluessel", "aktion").
+Danach lässt es sich ohne weitere Arbeit in jeder Gruppe mit einer Rolle belegen, und die Navigation zeigt es nur, wer es ansehen darf.
+Rechte aus mehreren Gruppen addieren sich. Administratoren dürfen immer alles.
+"""
+from dataclasses import dataclass
+from functools import wraps
+
+from flask import abort, g, redirect, request, url_for
+
+import app.db as db
+
+ACTIONS = {"ansehen": "Ansehen", "anlegen": "Anlegen", "bearbeiten": "Bearbeiten", "loeschen": "Löschen"}
+
+
+@dataclass(frozen=True)
+class Module:
+    key: str
+    name: str
+    description: str
+    endpoint: str
+    admin: bool = False         # erscheint unter „Verwaltung“ statt in der Hauptnavigation
+
+
+MODULES = {m.key: m for m in (
+    Module("pistenplaene", "Pistenpläne", "Anlagen und ihre Bahnen", "pistenplaene.index"),
+    Module("benutzer", "Benutzerverwaltung", "Konten anlegen, freischalten und sperren (ohne Administratoren)", "admin.users", admin=True),
+)}
+
+
+def rights_of(user):
+    """{Modul: Aktionen} eines Kontos."""
+    if user["is_admin"]:
+        return {m: set(ACTIONS) for m in MODULES}
+    out = {}
+    for r in db.rows("""SELECT gr.module, r.actions FROM group_members m JOIN group_roles gr USING (group_id)
+                        JOIN roles r ON r.id = gr.role_id WHERE m.user_id = %s""", (user["id"],)):
+        if r["module"] in MODULES:
+            out.setdefault(r["module"], set()).update(r["actions"])
+    return out
+
+
+def can(module, action="ansehen"):
+    if not g.get("user"):
+        return False
+    if "rights" not in g:
+        g.rights = rights_of(g.user)
+    return action in g.rights.get(module, ())
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not g.user:
+            return redirect(url_for("auth.login", next=request.path if request.method == "GET" else None))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def requires(module, action="ansehen"):
+    assert module in MODULES and action in ACTIONS
+
+    def decorate(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if not can(module, action):
+                abort(403)
+            return view(*args, **kwargs)
+        return login_required(wrapped)
+    return decorate
+
+
+def admin_only(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not g.user["is_admin"]:
+            abort(403)
+        return view(*args, **kwargs)
+    return login_required(wrapped)
