@@ -49,7 +49,7 @@ Aufbau: `plan.py` prüft und rechnet, `pdf.py` zeichnet das PDF, `static/plan-*.
 
 ## Ergebnismanagement
 
-Runden Bahn für Bahn (1 bis 7 Schläge), einzeln oder für mehrere Spieler auf einmal, dazu Turniere mit Rangliste und eine Statistik mit Rekorden. Gespielt wird auf einem Pistenplan: Er liefert Anlage, Bahnzahl und Bahnnamen. Spieler sind die freigeschalteten Konten. Wer das Modul ansehen darf, sieht alle Ergebnisse; wer anlegen darf, trägt für alle ein. Pläne und Konten mit Ergebnissen lassen sich nicht löschen, Konten aber sperren. Tabellen: `rounds`, `tournaments`, `tournament_players`. Vorbild ist [minigolf-datenbank](https://github.com/blackefect/minigolf-datenbank).
+Runden Bahn für Bahn (1 bis 7 Schläge), einzeln oder für mehrere Spieler auf einmal, dazu Turniere mit Rangliste und eine Statistik mit Rekorden. Eine Runde gehört zu einer Anlage und ihrer Art (Beton, Miniaturgolf …) mit 1 bis 36 Bahnen; ein Pistenplan ist dafür nicht nötig. Rekorde und Ränge vergleichen nur Runden mit gleicher Anlage, Art und Bahnzahl. Spieler sind die freigeschalteten Konten. Wer das Modul ansehen darf, sieht alle Ergebnisse; wer anlegen darf, trägt für alle ein. Anlagen und Konten mit Ergebnissen lassen sich nicht löschen, Konten aber sperren. Tabellen: `rounds`, `tournaments`, `tournament_players`. Vorbild ist [minigolf-datenbank](https://github.com/blackefect/minigolf-datenbank).
 
 ## Ballverwaltung
 

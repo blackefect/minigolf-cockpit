@@ -1,8 +1,8 @@
 {% extends 'ergebnisse/base.html' %}{% block title %}{{ 'Turnier bearbeiten' if tid else 'Turnier anlegen' }}{% endblock %}
 {% block top %}{{ ui.crumbs([('Ergebnismanagement', url_for('.index')), ('Turniere', url_for('.tournaments'))] + ([(t.name, url_for('.tournament', tid=tid))] if tid else [])) }}{{ ui.head('Turnier bearbeiten' if tid else 'Turnier anlegen') }}{% endblock %}
-{% block content %}{% if not courses %}<div class="card flush">{{ no_plan() }}</div>{% else %}{% set v = f if f else t %}<form method="post" class="stack"><section class="card"><div class="form">
+{% block content %}{% if not venues %}<div class="card flush">{{ no_venue() }}</div>{% else %}{% set v = f if f else t %}<form method="post" class="stack"><section class="card"><div class="form">
   {{ ui.field('name', 'Name', v.name, required=true, maxlength=80, placeholder='Zum Beispiel Vereinsmeisterschaft') }}
-  {{ ui.select('course_id', 'Pistenplan', ([] if tid else [('', 'Bitte wählen')]) + courses, v.course_id) }}
+  {{ place_fields(v) }}
   <div class="names">{{ ui.field('start_on', 'Erster Tag', v.start_on, type='date', required=true) }}{{ ui.field('end_on', 'Letzter Tag', v.end_on, type='date') }}</div>
   {{ ui.field('rounds', 'Zahl der Runden', v.rounds, type='number', required=true, min=1, max=MAX_ROUNDS) }}
   <fieldset><legend>Teilnehmer</legend><div class="checks">{% for p, name in choice %}{{ ui.check('player', name, p in picked, value=p) }}{% endfor %}</div></fieldset>

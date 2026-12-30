@@ -77,6 +77,9 @@ def delete(vid):
     if db.value("SELECT EXISTS (SELECT 1 FROM courses WHERE venue_id = %s)", (vid,)):
         flash("Zu dieser Anlage gibt es noch Pistenpläne. Lösche sie zuerst oder ordne sie einer anderen Anlage zu.", "error")
         return redirect(url_for(".venue", vid=vid))
+    if db.value("SELECT EXISTS (SELECT 1 FROM rounds WHERE venue_id = %(v)s UNION ALL SELECT 1 FROM tournaments WHERE venue_id = %(v)s)", {"v": vid}):
+        flash("Zu dieser Anlage gibt es Runden oder Turniere. Lösche sie zuerst.", "error")
+        return redirect(url_for(".venue", vid=vid))
     db.run("DELETE FROM venues WHERE id = %s", (vid,))
     flash(f"Anlage „{v['name']}“ gelöscht.", "ok")
     return redirect(url_for(".index"))

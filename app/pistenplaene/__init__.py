@@ -42,10 +42,6 @@ def load_course(cid):
                            LEFT JOIN plan_images i ON i.id = c.map_id WHERE c.id = %s""", (cid,)) or abort(404))
 
 
-def has_results(cid):
-    return db.value("SELECT EXISTS (SELECT 1 FROM rounds WHERE course_id = %(c)s UNION ALL SELECT 1 FROM tournaments WHERE course_id = %(c)s)", {"c": cid})
-
-
 def plans_of(vid=None):
     """Pistenpläne einer oder aller Anlagen, nach Anlagen sortiert; position zählt die Anlagen durch."""
     found = db.rows("""SELECT c.*, v.name AS venue, v.place, dense_rank() OVER (ORDER BY lower(v.name), lower(v.place)) AS position, l.lanes, l.filled
@@ -150,8 +146,6 @@ def course_edit(cid):
                 raise Invalid(f"Ein Pistenplan hat 1 bis {MAX_LANES} Bahnen.")
             count = int(count)
             if cid:
-                if count != len(lanes) and has_results(cid):
-                    raise Invalid("Zu diesem Plan gibt es Ergebnisse, deshalb bleibt die Zahl der Bahnen.")
                 full = db.value("""SELECT max(nr) FROM lanes WHERE course_id = %s AND nr > %s
                                    AND (image_id IS NOT NULL OR runs <> '[]' OR target <> '[]' OR drawing <> '[]' OR notes <> '')""", (cid, count))
                 if full:
@@ -182,9 +176,6 @@ def course_edit(cid):
 @requires("pistenplaene", "loeschen")
 def course_delete(cid):
     c = load_course(cid)
-    if has_results(cid):
-        flash("Zu diesem Plan gibt es Runden oder Turniere. Lösche sie zuerst.", "error")
-        return redirect(url_for(".course", cid=cid))
     db.run("DELETE FROM courses WHERE id = %s", (cid,))
     drop_unused_images()
     flash(f"Pistenplan „{c['title']}“ gelöscht.", "ok")
