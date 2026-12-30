@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% block title %}{{ 'Anlage bearbeiten' if cid else 'Anlage anlegen' }}{% endblock %}
+{% block top %}{{ ui.crumbs([('Pistenpläne', url_for('.index'))] + ([(c.name, url_for('.course', cid=cid))] if cid else [])) }}{{ ui.head('Anlage bearbeiten' if cid else 'Anlage anlegen') }}{% endblock %}
+{% block content %}<form method="post" class="stack"><section class="card"><div class="form">
+  {{ ui.field('name', 'Name', f.name if f else c.name, required=true, maxlength=80, placeholder='Zum Beispiel Godesberg') }}
+  {{ ui.field('place', 'Ort', f.place if f else c.place, maxlength=80) }}
+  {{ ui.select('system', 'Art', SYSTEMS.items(), f.system if f else c.system) }}
+  {{ ui.field('count', 'Zahl der Bahnen', f.count if f else (lanes|length or 18), type='number', required=true, min=1, max=MAX_LANES) }}</div></section>
+{% if lanes %}<section class="card"><h2>Namen der Bahnen</h2><p class="muted">Freiwillig. Ohne Namen steht dort nur die Nummer.</p><div class="names">{% for b in lanes %}{{ ui.field('lane_%d'|format(b.nr), 'Bahn %d'|format(b.nr), f.get('lane_%d'|format(b.nr), '') if f else b.name, required=none, maxlength=60) }}{% endfor %}</div></section>{% endif %}
+<div class="row">{{ ui.button('Anlage speichern' if cid else 'Anlage anlegen') }}{{ ui.link('Abbrechen', url_for('.course', cid=cid) if cid else url_for('.index')) }}</div></form>
+{% if cid and can('pistenplaene', 'loeschen') %}{{ ui.confirm('Anlage löschen', 'Alle Bahnen mit ihren Fotos, Zeichnungen und Hinweisen werden endgültig gelöscht.', url_for('.course_delete', cid=cid), 'Endgültig löschen') }}{% endif %}{% endblock %}

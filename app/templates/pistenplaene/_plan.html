@@ -1,0 +1,5 @@
+{# Plan einer Bahn: Foto oder einfache Bahnform, darüber die Zeichnung #}
+{% macro plan(b, small=false, label='') %}<svg class="plan" viewBox="0 0 1000 {{ b.height }}"{% if label %} role="img" aria-label="{{ label }}"{% else %} aria-hidden="true"{% endif %}>
+{% if b.has_photo %}<image href="{{ url_for('pistenplaene.photo', cid=b.course_id, nr=b.nr, v=b.version, klein=1 if small else none) }}" width="1000" height="{{ b.height }}" preserveAspectRatio="none"/>
+{% else %}<path class="lane" d="M250 1930V766A380 380 0 1 1 750 766V1930Z"/><path class="tee" d="M340 1690H660V1850H340Z"/><circle class="hole" cx="500" cy="480" r="38"/>{% endif %}
+<g class="ink">{% for e in b.drawing %}{% if e.t == 'p' %}<circle class="dot ink-{{ e.c }}" cx="{{ e.p[0][0] }}" cy="{{ e.p[0][1] }}" r="24"/>{% else %}{% set d = plan_path(e) %}<path class="halo" d="{{ d }}"/><path class="line ink-{{ e.c }}" d="{{ d }}"/>{% endif %}{% endfor %}</g></svg>{% endmacro %}

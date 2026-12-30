@@ -12,6 +12,7 @@ COOKIE = "cockpit"
 BERLIN = ZoneInfo("Europe/Berlin")
 ERRORS = {403: ("Kein Zugriff", "Für diese Seite fehlt dir die Berechtigung. Ein Administrator kann sie freigeben."),
           404: ("Nicht gefunden", "Diese Seite gibt es nicht oder nicht mehr."),
+          413: ("Datei zu groß", "Ein Foto darf höchstens 20 MB groß sein."),
           500: ("Etwas ist schiefgegangen", "Der Fehler wurde protokolliert. Versuche es bitte noch einmal.")}
 
 
@@ -38,12 +39,12 @@ def create_app():
 
     @app.after_request
     def headers(r):
-        r.headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+        r.headers["Content-Security-Policy"] = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
                                                 "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
         r.headers["X-Content-Type-Options"] = "nosniff"
         r.headers["Referrer-Policy"] = "same-origin"
         if request.endpoint != "static":
-            r.headers["Cache-Control"] = "no-store"
+            r.headers.setdefault("Cache-Control", "no-store")
         return r
 
     @app.context_processor
@@ -59,6 +60,7 @@ def create_app():
 
     @app.errorhandler(403)
     @app.errorhandler(404)
+    @app.errorhandler(413)
     @app.errorhandler(500)
     def error(e):
         code = getattr(e, "code", 500)

@@ -1,0 +1,15 @@
+{% extends 'base.html' %}{% from 'pistenplaene/_plan.html' import plan %}{% block title %}Bahn {{ b.nr }} bearbeiten · {{ c.name }}{% endblock %}
+{% block top %}{{ ui.crumbs([('Pistenpläne', url_for('.index')), (c.name, url_for('.course', cid=c.id)), ('Bahn %d'|format(b.nr), url_for('.lane', cid=c.id, nr=b.nr))]) }}{{ ui.head('Bahn %d bearbeiten'|format(b.nr), b.name) }}{% endblock %}
+{% block content %}<div class="cols"><section class="card plan-edit"><div class="tools" hidden>
+  {{ ui.choice('tool', 'Werkzeug', KINDS.items(), 'l') }}{{ ui.choice('color', 'Farbe', COLORS.items(), 'r', dots=true) }}
+  <div class="row">{{ ui.button('Rückgängig', '', type='button', **{'data-do': 'undo'}) }}{{ ui.button('Zeichnung leeren', '', type='button', **{'data-do': 'clear'}) }}</div></div>
+  {{ plan(b, label='Zeichenfläche für Bahn %d'|format(b.nr)) }}
+  <p class="muted small">Zieh mit Finger oder Maus. Setzt du am Ende einer Spiellinie neu an, geht sie dort weiter, zum Beispiel an der Bande.</p><noscript><p class="note warn">Zum Zeichnen muss JavaScript eingeschaltet sein.</p></noscript></section>
+<div class="stack"><section class="card"><form method="post" class="form" id="plan-form" autocomplete="off">
+  <input type="hidden" name="version" value="{{ b.version }}"><input type="hidden" name="drawing" value="{{ b.drawing|tojson|forceescape }}">
+  {{ ui.field('notes', 'Hinweise', b.notes, rows=6, maxlength=4000, placeholder='Ball, Abschlagpunkt, Tempo') }}
+  <div class="row">{{ ui.button('Plan speichern') }}{{ ui.link('Abbrechen', url_for('.lane', cid=c.id, nr=b.nr)) }}</div></form></section>
+<section class="card"><h2>Foto als Hintergrund</h2>{% if b.drawing %}<p class="note warn">Ein neues Foto löscht die bisherige Zeichnung, weil sie nicht mehr dazu passt.</p>{% endif %}
+  <form method="post" enctype="multipart/form-data" class="form" action="{{ url_for('.photo_upload', cid=c.id, nr=b.nr) }}">{{ ui.field('photo', 'Foto', type='file', required=true, accept='image/jpeg,image/png,image/webp', hint='JPEG, PNG oder WebP, höchstens 20 MB') }}<div>{{ ui.button('Foto ersetzen' if b.has_photo else 'Foto hochladen', '') }}</div></form>
+  {% if b.has_photo %}{{ ui.confirm('Foto entfernen', 'Danach erscheint wieder die einfache Bahnform. Die Zeichnung wird dabei gelöscht.', url_for('.photo_remove', cid=c.id, nr=b.nr), 'Foto entfernen') }}{% endif %}</section></div></div>
+<script src="{{ url_for('static', filename='plan.js') }}" type="module"></script>{% endblock %}

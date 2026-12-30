@@ -77,7 +77,7 @@ def test_local_account(admin, browser, sql):
     assert "eigenes Passwort" in b.get("/pistenplaene/")                                  # vorher nichts anderes
     assert "anderes Passwort" in b.post("/konto/passwort", current="start-passwort", password="start-passwort", repeat="start-passwort")
     assert "Passwort geändert" in b.post("/konto/passwort", current="start-passwort", password=PW, repeat=PW)
-    assert "noch leer" in b.get("/pistenplaene/")
+    assert "Noch keine Anlage" in b.get("/pistenplaene/")
 
 
 def test_lock_ends_sessions(admin, make, browser):
@@ -109,7 +109,7 @@ def test_rights_come_from_groups_and_add_up(admin, make, sql):
     assert "Noch nichts freigegeben" in b.get("/")
     b.get("/pistenplaene/", 403)
     g1 = group(admin, sql, "Leser", [uid], pistenplaene="Lesen")
-    assert "Pistenpläne" in b.get("/") and "noch leer" in b.get("/pistenplaene/")
+    assert "Pistenpläne" in b.get("/") and "Noch keine Anlage" in b.get("/pistenplaene/")
     b.get("/verwaltung/benutzer", 403)
     group(admin, sql, "Büro", [uid], pistenplaene="Verwalten", benutzer="Lesen")
     t = b.get("/konto")
@@ -197,7 +197,7 @@ def test_registration_with_approval(admin, inbox, browser, sql):
     admin.post(f"/verwaltung/benutzer/{uid}/status", to="active")
     assert "freigeschaltet" in inbox.wait(2)["subject"]
     b.login("dora@example.org")
-    assert "noch leer" in b.get("/pistenplaene/")                                         # Gruppe für neue Konten
+    assert "Noch keine Anlage" in b.get("/pistenplaene/")                                         # Gruppe für neue Konten
     # Zu einer bekannten Adresse sieht die Seite gleich aus, es kommt nur eine andere E-Mail
     assert browser().post("/registrieren", name="Eve", email="dora@example.org") == first
     assert "schon ein Konto" in inbox.wait(3)["subject"]

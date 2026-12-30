@@ -1,8 +1,10 @@
 {# Bausteine. Jede Seite setzt sich nur hieraus zusammen; Beispiele: Verwaltung → Design #}
 {% macro head(title, text='') %}<div class="head"><div><h1>{{ title }}</h1>{% if text %}<p>{{ text }}</p>{% endif %}</div>{% if caller %}<div class="row">{{ caller() }}</div>{% endif %}</div>{% endmacro %}
 
+{% macro crumbs(items) %}<nav class="crumbs small" aria-label="Pfad">{% for label, href in items %}<a href="{{ href }}">{{ label }}</a>{% endfor %}</nav>{% endmacro %}
+
 {% macro field(name, label, value='', type='text', hint='', required=false, rows=0) %}
-<div class="field"><label for="f_{{ name }}">{{ label }}{% if not required and type != 'search' %} <small>optional</small>{% endif %}</label>
+<div class="field"><label for="f_{{ name }}">{{ label }}{% if required is false and type != 'search' %} <small>optional</small>{% endif %}</label>
   {% if rows %}<textarea id="f_{{ name }}" name="{{ name }}" rows="{{ rows }}" {{ kwargs|xmlattr }}{% if hint %} aria-describedby="h_{{ name }}"{% endif %}>{{ value or '' }}</textarea>
   {% else %}<input id="f_{{ name }}" name="{{ name }}" type="{{ type }}" value="{{ value if value is not none else '' }}"{{ ' required' if required }}{% if hint %} aria-describedby="h_{{ name }}"{% endif %}{{ kwargs|xmlattr }}>{% endif %}
   {% if hint %}<small id="h_{{ name }}">{{ hint }}</small>{% endif %}</div>{% endmacro %}
@@ -11,6 +13,10 @@
 <div class="field"><label for="f_{{ name }}"{% if hidden_label %} class="hide"{% endif %}>{{ label }}</label>
   <select id="f_{{ name }}" name="{{ name }}"{% if hint %} aria-describedby="h_{{ name }}"{% endif %}>{% for k, v in options %}<option value="{{ k }}"{{ ' selected' if k|string == value|string }}>{{ v }}</option>{% endfor %}</select>
   {% if hint %}<small id="h_{{ name }}">{{ hint }}</small>{% endif %}</div>{% endmacro %}
+
+{# Auswahl aus wenigen Möglichkeiten, alle sichtbar #}
+{% macro choice(name, label, options, value, dots=false) %}
+<fieldset class="choice"><legend class="hide">{{ label }}</legend>{% for k, v in options %}<label><input type="radio" name="{{ name }}" value="{{ k }}"{{ ' checked' if k == value }}><span>{% if dots %}<i class="ink-{{ k }}"></i>{% endif %}{{ v }}</span></label>{% endfor %}</fieldset>{% endmacro %}
 
 {% macro check(name, label, checked=false, value='1', hint='', disabled=false) %}
 <label class="check"><input type="checkbox" name="{{ name }}" value="{{ value }}"{{ ' checked' if checked }}{{ ' disabled' if disabled }}><span>{{ label }}{% if hint %}<small>{{ hint }}</small>{% endif %}</span></label>{% endmacro %}

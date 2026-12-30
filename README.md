@@ -1,6 +1,6 @@
 # Minigolf-Cockpit
 
-Web-App für den Minigolfverein. Dies ist die Grundlage: Konten, Rechte, Einstellungen und ein einheitliches Design. Fachliche Funktionen kommen als Module dazu; „Pistenpläne“ ist angelegt, aber noch leer.
+Web-App für den Minigolfverein. Dies ist die Grundlage: Konten, Rechte, Einstellungen und ein einheitliches Design. Fachliche Funktionen kommen als Module dazu; das erste sind die Pistenpläne.
 
 ## Starten
 
@@ -31,6 +31,10 @@ Einladung, Registrierung und „Passwort vergessen“ brauchen den E-Mail-Versan
 - **Administrator**: darf alles, auch Einstellungen, Gruppen und Rollen.
 
 Wer in der Benutzerverwaltung bearbeiten darf, kann fremde Passwörter neu setzen, außer die von Administratoren. Diese Rolle also nur an Vertraute geben.
+
+## Pistenpläne
+
+Eine Anlage hat 1 bis 36 Bahnen, und jede Bahn hat genau einen Plan, den alle gemeinsam nutzen: ein Foto oder die einfache Bahnform, darauf Spiellinien, Freihandstriche und Punkte, dazu Hinweise als Text. Fotos werden verkleinert, von Metadaten befreit und in der Datenbank gespeichert.
 
 ## Neues Modul
 
