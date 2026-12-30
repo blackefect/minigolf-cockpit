@@ -63,12 +63,16 @@ function timing(run) {
   const all = -t[0] || 1;
   return { X, t: t.map(q => (q + all) / all * run.dauer) };
 }
-/** Lässt eine Kugel über die Linie laufen; liefert eine Funktion zum Abbrechen. */
-export function roll(run, group, r, done) {
-  const { X, t } = timing(run), ball = node('circle', { class: 'ball', r }), end = X.length - 1;
+/** Lässt eine Kugel über die Linie laufen, das Loch liegt dabei über der Linie; liefert eine Funktion zum Abbrechen. shift: Versatz der Linie. */
+export function roll(run, svg, done, shift = '') {
+  const { X, t } = timing(run), end = X.length - 1, hole = JSON.parse(svg.dataset.hole);
+  const r = Math.max(+svg.dataset.w * 1.1, 3.5 / svg.getScreenCTM().a);                      // auch am Handy noch zu erkennen
+  const ball = node('circle', { class: 'ball', r, 'stroke-width': r * .25 }), top = node('g', { class: 'rolling' });
+  if (hole) top.append(node('circle', { class: 'goal', cx: hole[0], cy: hole[1], r: svg.dataset.bg ? r * 1.4 : 38, 'stroke-width': r * .4 }));
+  top.append(node('g', shift ? { transform: shift } : {}, ball));
   const put = q => { ball.setAttribute('cx', q[0]); ball.setAttribute('cy', q[1]); };
   let frame, wait, start = null, i = 0;
-  const stop = () => { cancelAnimationFrame(frame); clearTimeout(wait); ball.remove(); done(); };
+  const stop = () => { cancelAnimationFrame(frame); clearTimeout(wait); top.remove(); done(); };
   const step = now => {
     start ??= now;
     const q = (now - start) / 1000;
@@ -78,7 +82,7 @@ export function roll(run, group, r, done) {
     put([0, 1].map(c => X[i][c] + (X[i + 1][c] - X[i][c]) * u));
     frame = requestAnimationFrame(step);
   };
-  put(X[0]); group.append(ball);
+  put(X[0]); svg.append(top);
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { put(X[end]); wait = setTimeout(stop, 1500); }
   else frame = requestAnimationFrame(step);
   return stop;

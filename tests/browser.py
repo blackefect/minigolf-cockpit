@@ -58,6 +58,7 @@ with sync_playwright() as p:
     drag(g,L,(820,150)); g.click("text=Anhängen"); drag(g,(860,120)); g.click("[data-for=n] [data-do=done]"); g.click("text=Anhängen"); drag(g,(840,90)); g.click("[data-for=n] [data-do=done]"); q=runs(g)[1]["p"]; assert len(q)==n+5 and abs(q[-3][0]-820)<4 and abs(q[-1][0]-840)<4,q      # ohne Loch am Ende: hinten dran
     for _ in range(5): g.click("[data-do=undo]")
     assert runs(g)[1]["p"]==p,runs(g)[1]["p"]
+    g.click("[data-do=in]"); v=area.get_attribute("viewBox"); g.click("text=Ball rollen"); expect(g.locator(".goal")).to_be_visible(); assert float(area.get_attribute("viewBox").split()[2])>=999; g.click("text=Anhalten"); assert area.get_attribute("viewBox")==v; expect(g.locator(".goal")).to_have_count(0); g.click("[data-do=whole]")       # vergrößert: beim Rollen ganze Bahn, danach wieder der Ausschnitt
     g.fill("[name=r_name]","Über zwei Banden"); g.fill("[name=r_baelle]","Ball 7"); g.fill("[name=r_mehr]","Schläger: hart\nWind beachten"); g.locator(".place-edit .spots").click(position={"x":29,"y":55}); r=runs(g)[1]
     assert len(r["abl"])==1 and abs(r["abl"][0][0]+1)<.05 and r["abl"][0][1]==0 and r["mehr"]==[{"k":"Schläger","v":"hart"},{"k":"","v":"Wind beachten"}],r
     g.click("text=Verdoppeln"); assert [r["name"] for r in runs(g)][2]=="Über zwei Banden (Kopie)" and runs(g)[2]["farbe"]=="#D8000F"; g.click("text=Weiter nach vorn"); assert runs(g)[1]["name"].endswith("(Kopie)"); g.click("text=Lauf löschen"); assert len(runs(g))==2
@@ -69,7 +70,7 @@ with sync_playwright() as p:
     num=lambda q: q.locator(".stage .run .line").evaluate_all("l=>l.map(n=>n.getAttribute('d').match(/[-0-9.]+/g).map(Number)).sort((a,b)=>a[2]-b[2])"); drawn=num(g)
     g.click("text=Plan speichern"); expect(g.locator(".note.ok")).to_contain_text("Bahn 1 gespeichert"); shown=num(g)
     assert len(shown)==2 and all(len(a)==len(b) and max(abs(x-y) for x,y in zip(a,b))<=.11 for a,b in zip(drawn,shown)),(drawn,shown)       # Server und Browser rechnen gleich
-    g.click("text=Ball rollen"); expect(g.locator(".ball")).to_have_count(1); a=g.locator(".ball").get_attribute("cy"); g.wait_for_timeout(400); assert a!=g.locator(".ball").get_attribute("cy"); g.click("text=Anhalten"); expect(g.locator(".ball")).to_have_count(0)
+    g.click("text=Ball rollen"); expect(g.locator(".goal")).to_be_visible(); assert abs(float(g.locator(".goal").get_attribute("cx"))-L[0])<.1 and float(g.locator(".ball").get_attribute("r"))<7; g.wait_for_timeout(900); g.locator(".stage svg.plan").screenshot(path=f"/out/{ENG}-kugel.png"); expect(g.locator(".ball")).to_have_count(1); a=g.locator(".ball").get_attribute("cy"); g.wait_for_timeout(400); assert a!=g.locator(".ball").get_attribute("cy"); g.click("text=Anhalten"); expect(g.locator(".ball")).to_have_count(0)
     g.click("text=Plan bearbeiten"); expect(g.locator(".draft")).to_be_hidden(); g.click("text=Fassungen"); expect(g.locator(".version")).to_have_count(1); g.go_back(); g.go_back()
     g.click("[aria-label='Zu Bahn 2']"); expect(g.locator("h1")).to_have_text("Bahn 2"); g.go_back(); expect(g.locator("h1")).to_have_text("Bahn 1")
     b.goto(URL+"/pistenplaene/1/bahn/1"); expect(b.locator(".plan .run")).to_have_count(2); expect(b.locator("text=Plan bearbeiten")).to_have_count(0)
@@ -81,6 +82,7 @@ with sync_playwright() as p:
     m.click("[data-for=n] [data-do=done]"); m.evaluate("""()=>{const s=document.querySelector('.stage svg.plan'),t=s.querySelector('[data-track]'),q=t.getPointAtLength(t.getTotalLength()/2).matrixTransform(s.getScreenCTM());
       const f=(k,x,y)=>(k=='pointerdown'?t:s).dispatchEvent(new PointerEvent(k,{pointerId:9,pointerType:'touch',isPrimary:true,bubbles:true,clientX:x,clientY:y})); f('pointerdown',q.x,q.y); f('pointermove',q.x+12,q.y); f('pointermove',q.x+40,q.y); f('pointerup',q.x+40,q.y)}""")
     p=runs(m)[0]["p"]; assert len(p)==4 and p[1][2]==1,p; m.click("text=Punkt löschen"); m.click("text=Plan speichern");       # Finger zieht die Linie selbst expect(m.locator(".plan .run")).to_have_count(1); assert m.locator(".plan .line").get_attribute("d").count("C")==2
+    m.goto(URL+"/pistenplaene/1/bahn/1"); m.click("text=Ball rollen"); m.wait_for_timeout(900); m.locator(".stage svg.plan").screenshot(path=f"/out/{ENG}-kugel-handy.png")
     # Eigener Lageplan
     g.goto(URL+"/pistenplaene/1/lageplan"); g.set_input_files("[name=photo]","/photo.jpg"); g.click("text=Bild hochladen"); r=g.locator(".map"); r.click(position={"x":100,"y":100}); r.click(position={"x":200,"y":300}); expect(g.locator(".sign")).to_have_count(2)
     g.click("text=Lageplan speichern"); g.locator(".map .sign").nth(1).click(); expect(g.locator("h1")).to_have_text("Bahn 2")

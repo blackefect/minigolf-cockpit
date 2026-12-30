@@ -6,7 +6,7 @@
 <g class="ink">{% for e in b.drawing %}{% set c = {'r': '#C8201A', 'b': '#1553C0', 's': '#16201B'}[e.c] %}{% if e.t == 'p' %}<circle cx="{{ e.p[0][0] }}" cy="{{ e.p[0][1] }}" r="24" fill="{{ c }}"/>{% else %}<path class="sketch" d="{{ plan_stroke_path(e.p) }}" stroke="{{ c }}" stroke-width="{{ w }}"/>{% endif %}{% endfor %}
 {{ tracks(plan_lines(b.runs, w * (1.7 if small else 1)), w * (1.7 if small else 1)) }}</g></svg>{% endmacro %}
 
-{% macro tracks(lines, w) %}{% for q in lines %}<g class="run" data-run="{{ q.i }}" transform="translate({{ q.x }} {{ q.y }})"><path class="halo" d="{{ q.d }}" stroke-width="{{ (w * 1.8)|round(1) }}"/><path class="line" d="{{ q.d }}" stroke="{{ q.color }}" stroke-width="{{ w|round(1) }}"/><circle cx="{{ q.start[0] }}" cy="{{ q.start[1] }}" r="{{ (w * 1.5)|round(1) }}" fill="{{ q.color }}"/></g>{% endfor %}{% endmacro %}
+{% macro tracks(lines, w) %}{% for q in lines %}<g class="run" data-run="{{ q.i }}" transform="translate({{ q.x }} {{ q.y }})"><path class="halo" d="{{ q.d }}" stroke-width="{{ (w * 1.6)|round(1) }}"/><path class="line" d="{{ q.d }}" stroke="{{ q.color }}" stroke-width="{{ w|round(1) }}"/><circle cx="{{ q.start[0] }}" cy="{{ q.start[1] }}" r="{{ (w * 1.5)|round(1) }}" fill="{{ q.color }}"/></g>{% endfor %}{% endmacro %}
 
 {# Abschlagfeld mit Ablegepunkten: Kreis, Rechteck oder Blech; oben ist in Spielrichtung #}
 {% macro spots(abl, field, edit=false) %}{% set f = TEE_FIELDS[field] %}{% set w, h = f.x * 24, f.y * 24 %}<svg class="spots" viewBox="-50 {{ -61 if f.front else -50 }} 100 100"{% if edit %} role="application" aria-label="Ablegepunkte im Abschlagfeld" data-field="{{ field }}" data-x="{{ f.x }}" data-y="{{ f.y }}"{% else %} aria-hidden="true"{% endif %}>

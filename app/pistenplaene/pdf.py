@@ -42,7 +42,7 @@ def draw_svg(pdf, svg, height, x, y, w):
 
 def lines_svg(lines, width):
     g = 'fill="none" stroke-linecap="round" stroke-linejoin="round"'
-    out = "".join(f'<path {g} transform="translate({q["x"]} {q["y"]})" d="{q["d"]}" stroke="#FFFFFF" stroke-width="{width * 1.8:.1f}"/>' for q in lines)
+    out = "".join(f'<path {g} transform="translate({q["x"]} {q["y"]})" d="{q["d"]}" stroke="#FFFFFF" stroke-width="{width * 1.6:.1f}"/>' for q in lines)
     return out + "".join(f'<path {g} transform="translate({q["x"]} {q["y"]})" d="{q["d"]}" stroke="{q["color"]}" stroke-width="{width:.1f}"/>'
                          f'<circle cx="{q["start"][0] + q["x"]}" cy="{q["start"][1] + q["y"]}" r="{width * 1.5:.1f}" fill="{q["color"]}"/>' for q in lines)
 

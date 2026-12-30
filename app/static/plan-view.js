@@ -20,8 +20,8 @@ if (button) {
   button.addEventListener('click', () => {
     if (stop) return stop();
     show();
-    const group = svg.querySelector(`.run[data-run="${current()}"]`) || svg.querySelector('.ink');
+    const shift = svg.querySelector(`.run[data-run="${current()}"]`)?.getAttribute('transform');
     button.textContent = 'Anhalten';
-    stop = roll(runs[current()], group, +svg.dataset.w * 2, () => { stop = null; button.textContent = 'Ball rollen'; });
+    stop = roll(runs[current()], svg, () => { stop = null; button.textContent = 'Ball rollen'; }, shift);
   });
 }

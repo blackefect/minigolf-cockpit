@@ -241,7 +241,7 @@ def first_line(back):
 
 def stroke(height):
     """Strichbreite: Auf flachen Bildern ist die Bahn größer zu sehen, da genügt ein dünnerer Strich."""
-    return 7 if height < 800 else 12
+    return 5 if height < 800 else 9
 
 
 def read_photo(file):

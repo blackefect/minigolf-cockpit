@@ -53,7 +53,7 @@ function place(q, last) {                           // innerhalb der Fläche; da
 function draw() {
   fit();
   const w = W * Math.max(1 / zoom, .4), out = [];
-  const line = (d, color, width, cls = '') => node('g', { class: cls }, node('path', { class: 'halo', d, 'stroke-width': width * 1.8 }), node('path', { class: 'line', d, stroke: color, 'stroke-width': width }));
+  const line = (d, color, width, cls = '') => node('g', { class: cls }, node('path', { class: 'halo', d, 'stroke-width': width * 1.6 }), node('path', { class: 'line', d, stroke: color, 'stroke-width': width }));
   for (const e of sketch ? [...S.drawing, sketch] : S.drawing)
     out.push(e.t === 'p' ? node('circle', { cx: e.p[0][0], cy: e.p[0][1], r: 24, fill: INKS[e.c] }) : node('path', { class: 'sketch', d: 'M' + e.p.map(q => q.join(' ')).join('L'), stroke: INKS[e.c], 'stroke-width': W }));
   S.runs.forEach((r, i) => { if (i !== cur) out.push(line(path(r.p), r.farbe, w * .8, 'run dim')); });
@@ -77,6 +77,7 @@ function draw() {
   layer.replaceChildren(...out);
 }
 function zoomTo(z, q) {                             // q bleibt an seinem Platz
+  if (mode === 'r') return;
   z = clamp(z, 1, 10);
   const c = q || run()?.p[point] || [mx, my];
   mx = q ? c[0] + (mx - c[0]) * zoom / z : c[0]; my = q ? c[1] + (my - c[1]) * zoom / z : c[1]; zoom = z < 1.03 ? 1 : z;
@@ -88,7 +89,7 @@ const more = r => r.mehr.map(m => m.k ? m.k + ': ' + m.v : m.v).join('\n');
 function buttons() {
   const r = run(), inner = r && point > 0 && point < r.p.length - 1;
   $('[data-do=undo]').disabled = mode === 'n' ? fresh.length <= base : !past.length; $('[data-do=redo]').disabled = mode === 'n' || !future.length;
-  $('[data-do=out]').disabled = $('[data-do=whole]').disabled = zoom === 1; $('[data-do=in]').disabled = zoom >= 10;
+  $('[data-do=out]').disabled = $('[data-do=whole]').disabled = zoom === 1; $('[data-do=in]').disabled = zoom >= 10 || mode === 'r';
   document.querySelectorAll('[data-for]').forEach(n => { n.hidden = !n.dataset.for.split(' ').includes(mode) || (!r && mode === 'e'); });
   $('[data-do=back]').disabled = fresh.length <= base; $('[data-for=n] [data-do=done]').disabled = fresh.length <= Math.max(base, 1); $('[name=corner][value="2"]').parentNode.hidden = !inner; $('[data-do=roll]').disabled = !r || mode === 'n'; $('[data-do=sketch]').disabled = $('[data-do=add]').disabled = mode === 'n' || mode === 's';
   $('[data-do=forth]').disabled = cur < 1; $('[data-do=behind]').disabled = cur >= S.runs.length - 1; $('[data-do=empty]').disabled = !S.drawing.length;
@@ -252,8 +253,8 @@ const actions = {
   roll: e => {
     if (stop) return stop();
     if (mode !== 'e') setMode('e');
-    const b = e.target; b.textContent = 'Anhalten'; mode = 'r'; draw();
-    stop = roll(run(), layer, W * 2, () => { stop = null; mode = 'e'; b.textContent = 'Ball rollen'; draw(); });
+    const b = e.target, view = [zoom, mx, my]; b.textContent = 'Anhalten'; mode = 'r'; zoom = 1; draw(); buttons();      // ganze Bahn, damit das Loch zu sehen ist
+    stop = roll(run(), svg, () => { stop = null; mode = 'e'; [zoom, mx, my] = view; b.textContent = 'Ball rollen'; draw(); buttons(); });
   },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) actions[b.dataset.do]?.(e); });
