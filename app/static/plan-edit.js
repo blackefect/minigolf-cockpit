@@ -333,6 +333,10 @@ form.addEventListener('change', e => {
 form.addEventListener('input', e => {
   const key = e.target.name.replace(/^r_/, ''), r = run();
   if (['notes', 'lane_name'].includes(e.target.name)) return changed();
+  if (key === 'ball' && r && [...e.target.list.options].some(o => o.value === e.target.value)) {       // aus der Vorschlagsliste gewählt
+    commit(); r.baelle = [r.baelle.trimEnd(), e.target.value].filter(Boolean).join('\n'); e.target.value = ''; changed(); refresh();
+    return;
+  }
   if (!r || !e.target.name.startsWith('r_') || ['farbe', 'zeigen'].includes(key)) return;
   if (key === 'dauer') { const v = parseFloat(e.target.value); if (!(v >= .5 && v <= 60)) return; commit('f' + key + cur); r.dauer = v; }
   else {

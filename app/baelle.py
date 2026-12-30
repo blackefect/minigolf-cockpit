@@ -32,6 +32,15 @@ def load(bid):
     return db.row(SELECT + " WHERE b.id = %s", (bid,)) or abort(404)
 
 
+def lines():
+    """Jeder Ball als eine Zeile Text, zum Einfügen in die Pistenpläne."""
+    out = []
+    for b in db.rows(SELECT + " ORDER BY lower(b.maker), lower(b.series), lower(b.name), b.id"):
+        facts = [f"{number(b[k])} {NUMBERS[k][1]}" for k in RANGES if b[k] is not None] + [b[k] for k in ("size", "finish") if b[k]]
+        out.append(" ".join(filter(None, (b["maker"], b["series"], b["name"]))) + (f" ({', '.join(facts)})" if facts else ""))
+    return list(dict.fromkeys(out))
+
+
 def finishes():
     return db.rows("SELECT f.*, (SELECT count(*) FROM balls WHERE finish_id = f.id) AS used FROM ball_finishes f ORDER BY lower(f.name)")
 

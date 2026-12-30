@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from test_app import group
+from test_pistenplaene import course
 
 B = "/baelle"
 FULL = {"maker": "3D", "series": "Classic", "name": " Test  <b> ", "bounce": "12,5", "hardness": "68", "weight": "36.0", "size": "Klein", "finish_id": "1", "bought": "2025-03-09", "price": "14,90"}
@@ -107,3 +108,17 @@ def test_rights(admin, make, sql):
     group(admin, sql, "Pfleger", [uid], baelle="Bearbeiten")
     assert "gespeichert" in b.post(B + "/1/bearbeiten", **FULL) and "hinzugefügt" in b.post(B + "/lackierungen", name="Neu")
     b.post(B + "/1/loeschen", 403)
+
+
+def test_lines_in_lane_editor(admin, make, sql):
+    course(admin)
+    edit = "/pistenplaene/1/bahn/1/bearbeiten"
+    assert "Ballverwaltung einfügen" not in admin.get(edit)
+    admin.post(B + "/neu", **FULL)
+    admin.post(B + "/neu", **FULL)                                                                             # zweimal derselbe Ball: eine Zeile
+    admin.post(B + "/neu", maker="Reisinger", name="Ohne Werte")
+    t = admin.get(edit)
+    assert t.count('<option value="3D Classic Test &lt;b&gt; (12,5 cm, 68 Shore, 36 g, Klein, Lackiert)">') == 1 and '<option value="Reisinger Ohne Werte">' in t
+    b, uid = make("bob")
+    group(admin, sql, "Planer", [uid], pistenplaene="Bearbeiten")
+    assert "Reisinger" not in b.get(edit)                                                                      # ohne Recht auf die Bälle

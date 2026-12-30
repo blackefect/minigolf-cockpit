@@ -22,6 +22,7 @@
     {{ ui.field('r_name', 'Name', required=none, maxlength=80, placeholder='Zum Beispiel Vorlauf') }}
     {{ ui.field('r_text', 'Beschreibung', required=none, rows=3, maxlength=4000) }}
     {{ ui.field('r_baelle', 'Bälle', required=none, rows=2, maxlength=4000) }}
+    {% if balls %}{{ ui.field('ball', 'Ball aus der Ballverwaltung einfügen', type='search', list='balls', hint='Tippe einen Teil des Namens und wähle den Ball aus der Liste.') }}<datalist id="balls">{% for x in balls %}<option value="{{ x }}">{% endfor %}</datalist>{% endif %}
     {{ ui.field('r_richtung', 'Richtung', required=none, maxlength=4000) }}
     <div class="place-edit" data-part="runs">{{ ui.field('r_ablegen', 'Ablegen', required=none, maxlength=4000, hint='Tippe ' ~ TEE_FIELDS[b.field].where ~ ', um Ablegepunkte zu setzen oder zu entfernen. Oben ist in Spielrichtung. Nur dort kann die Linie beginnen.') }}{{ spots([], b.field, edit=true) }}</div>
     {{ ui.field('r_mehr', 'Eigene Angaben', required=none, rows=2, maxlength=4000, hint='Je Zeile eine, zum Beispiel „Schläger: hart“') }}

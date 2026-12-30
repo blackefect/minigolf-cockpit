@@ -7,7 +7,7 @@ from datetime import datetime
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 from psycopg.types.json import Jsonb
 
-from app import BERLIN, db
+from app import BERLIN, baelle, db
 from app.access import can, requires
 from app.accounts import Invalid
 from app.pistenplaene import pdf, plan
@@ -254,7 +254,7 @@ def lane_edit(cid, nr):
             return redirect(url_for(".lane_edit", cid=cid, nr=nr + 1) if f.get("next") else url_for(".lane", cid=cid, nr=nr))
         except Invalid as e:
             flash(str(e), "error")
-    return render_template("pistenplaene/lane_edit.html", c=c, b=b, arts=art_choices(c, [b]), last=db.value("SELECT max(nr) FROM lanes WHERE course_id = %s", (cid,)))
+    return render_template("pistenplaene/lane_edit.html", c=c, b=b, balls=baelle.lines() if can("baelle") else [], arts=art_choices(c, [b]), last=db.value("SELECT max(nr) FROM lanes WHERE course_id = %s", (cid,)))
 
 
 def art_choices(c, lanes):
