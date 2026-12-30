@@ -13,7 +13,7 @@ with sync_playwright() as p:
     br=getattr(p,ENG).launch(); errs=[]; found=[]
     def ctx(w=1280,h=860,dark=False):
         c=br.new_context(viewport={"width":w,"height":h},locale="de-DE",color_scheme="dark" if dark else "light"); g=c.new_page(); g.set_default_timeout(8000)
-        g.on("console",lambda m:m.type=="error" and errs.append(m.text)); return c,g
+        g.on("console",lambda m:m.type=="error" and errs.append(m.text+" "+m.location.get("url","")+" auf "+g.url)); return c,g
     c,g=ctx(); g.goto(f"{URL}/einrichten?code={CODE}"); g.screenshot(path=f"/out/{ENG}-setup.png")
     for k,v in dict(name="Ada Admin",username="ada",password=PW,repeat=PW).items(): g.fill(f"[name={k}]",v)
     g.click("main button"); expect(g.locator("h1")).to_have_text("Hallo Ada Admin")
@@ -46,6 +46,10 @@ with sync_playwright() as p:
     ring.locator("xpath=ancestor::fieldset").screenshot(path=f"/out/{ENG}-farben.png"); g.click("text=+ Neuer Lauf"); assert [r["farbe"] for r in runs(g)]==["#1C9412","#007FD0"]; expect(g.get_by_label("Grün",exact=True)).to_be_disabled()
     g.click("text=Neu zeichnen"); drag(g,(45,112)); g.click("text=Abbrechen >> nth=0"); assert len(runs(g)[1]["p"])==2
     g.click("text=Neu zeichnen"); [drag(g,q) for q in ((45,112),(300,68),(300,140))]; g.click("text=Punkt zurück"); [drag(g,q) for q in ((600,155),(879,112))]; p=runs(g)[1]["p"]; assert len(p)==4 and p[3]==L+[1],p; expect(g.locator("text=Neu zeichnen")).to_be_visible()
+    # Anhängen: ab Punkt 2 im Bogen weiter, dann gerade; zurück und abbrechen lassen die alte Linie stehen
+    old=runs(g)[1]["p"]; area.locator("[data-point='1']").click(); g.click("text=Anhängen"); expect(g.get_by_label("Bogen")).to_be_checked(); expect(g.locator("[data-for=n] [data-do=done]")).to_be_disabled(); drag(g,(500,90)); g.click("text=Punkt zurück"); expect(g.locator("[data-do=back]")).to_be_disabled(); g.click("text=Abbrechen >> nth=0"); assert runs(g)[1]["p"]==old
+    area.locator("[data-point='1']").click(); g.click("text=Anhängen"); drag(g,(500,130)); g.get_by_label("Gerade",exact=True).check(); drag(g,(879,112)); p=runs(g)[1]["p"]; assert [q[2] for q in p]==[1,2,2,1] and p[:1]==old[:1] and p[3]==L+[1],p
+    area.locator("[data-point='1']").click(); expect(g.get_by_label("Übergang")).to_be_checked(); g.get_by_label("Gerade",exact=True).check(); assert runs(g)[1]["p"][1][2]==1; g.click("[data-do=undo]"); expect(g.get_by_label("Übergang")).to_be_hidden(); assert runs(g)[1]["p"]==p; area.locator("[data-point='1']").click(); g.locator(".stage").screenshot(path=f"/out/{ENG}-anhang.png")
     g.fill("[name=r_name]","Über zwei Banden"); g.fill("[name=r_baelle]","Ball 7"); g.fill("[name=r_mehr]","Schläger: hart\nWind beachten"); g.locator(".place-edit .spots").click(position={"x":29,"y":55}); r=runs(g)[1]
     assert len(r["abl"])==1 and abs(r["abl"][0][0]+1)<.05 and r["abl"][0][1]==0 and r["mehr"]==[{"k":"Schläger","v":"hart"},{"k":"","v":"Wind beachten"}],r
     g.click("text=Verdoppeln"); assert [r["name"] for r in runs(g)][2]=="Über zwei Banden (Kopie)" and runs(g)[2]["farbe"]=="#D8000F"; g.click("text=Weiter nach vorn"); assert runs(g)[1]["name"].endswith("(Kopie)"); g.click("text=Lauf löschen"); assert len(runs(g))==2

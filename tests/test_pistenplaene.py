@@ -310,3 +310,29 @@ def test_rights(admin, make, browser, sql):
     b.get(P + "/1/bahn/1/fassungen")
     for p in ("/9", "/9/bearbeiten", "/1/bahn/99", "/1/bahn/99/bearbeiten", "/1/bahn/99999999", "/1/bahn/99/fassungen", "/9/pdf", "/9/lageplan"):
         admin.get(P + p, 404)
+
+
+def test_joined_lines(admin, sql):
+    """Gerade und Bogen aneinander: am Übergang ohne Knick, an der Bande mit."""
+    from app.pistenplaene.plan import curves
+
+    def turn(p, i):
+        """Knick am Punkt i als Kreuzprodukt der Richtungen davor und danach."""
+        c = curves(p)
+        (a, b), (d, e) = c[i - 1][2:], c[i][:2]
+        u, v = [b[0] - a[0], b[1] - a[1]], [e[0] - d[0], e[1] - d[1]]
+        return abs(u[0] * v[1] - u[1] * v[0]) / (sum(q * q for q in u) * sum(q * q for q in v)) ** .5
+    straight = lambda c: abs((c[1][0] - c[0][0]) * (c[3][1] - c[0][1]) - (c[1][1] - c[0][1]) * (c[3][0] - c[0][0])) < 1e-6
+    a, b, c, d = [0, 0], [300, 60], [600, 40], [900, 200]
+    p = [[*a, 1], [*b, 2], [*d, 1]]                                                          # Gerade, dann ein Stück Bogen
+    assert turn(p, 1) < 1e-9 and [straight(q) for q in curves(p)] == [True, False]
+    p = [[*a, 1], [*b, 2], [*c, 2], [*d, 1]]                                                 # Gerade, Bogen, Gerade
+    assert turn(p, 1) < 1e-9 and turn(p, 2) < 1e-9 and [straight(q) for q in curves(p)] == [True, False, True]
+    p = [[*a, 1], [*b, 0], [*c, 2], [*d, 1]]                                                 # Bogen, dann Gerade
+    assert turn(p, 2) < 1e-9 and [straight(q) for q in curves(p)] == [False, False, True]
+    assert turn([[*a, 1], [*b, 1], [*c, 0], [*d, 1]], 1) > .05                               # Bande
+    curves([[*a, 1], [*a, 2], [*a, 2], [*a, 1]])                                             # alles auf einem Fleck
+    course(admin)
+    save(admin, 1, 1, [run(p=[[10, 20, 2], [30, 60, 2], [50, 60, 7]])])
+    assert [q[2] for q in sql("SELECT runs FROM lanes WHERE nr = 1")[0]["runs"][0]["p"]] == [1, 2, 1]
+    assert admin.c.get(P + "/1/pdf").data.startswith(b"%PDF")

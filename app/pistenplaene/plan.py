@@ -1,8 +1,8 @@
 """Plan einer Bahn: Läufe, Skizze, Hintergrund, Lageplan. Ohne Datenbank und Web, damit Seite und PDF dasselbe zeichnen.
 
 Zeichenfläche: immer 1000 breit, die Höhe folgt dem Hintergrund.
-Lauf:   {name, farbe, zeigen, text, ablegen, abl, richtung, baelle, mehr: [{k, v}], quelle, dauer, p: [[x, y, Bande 0/1], ...]}
-        Zwischen zwei Banden läuft die Linie als glatte Kurve durch alle Punkte, an der Bande knickt sie.
+Lauf:   {name, farbe, zeigen, text, ablegen, abl, richtung, baelle, mehr: [{k, v}], quelle, dauer, p: [[x, y, Art], ...]}
+        Art 0 Bogen: glatte Kurve durch den Punkt, 1 Gerade: Knick wie an der Bande, 2 Übergang: von der Geraden ohne Knick in den Bogen (oder umgekehrt).
         abl sind Ablegepunkte im Abschlagkreis: 1 ist der Rand, x nach rechts, y in Spielrichtung.
 Skizze: Liste von {t: "f" Strich | "p" Punkt, c: Farbe, p: [[x, y], ...]}
 Dieselben Kurven rechnet static/plan-lib.js im Browser.
@@ -42,7 +42,7 @@ def string(v, limit=4000):
 
 
 def clean_run(r, height):
-    p = [[number(q[0], 0, 1000), number(q[1], 0, height), 1 if q[2] else 0] for q in r["p"]]
+    p = [[number(q[0], 0, 1000), number(q[1], 0, height), 2 if q[2] == 2 else 1 if q[2] else 0] for q in r["p"]]
     if not 2 <= len(p) <= 300 or len(r["abl"]) > 20 or len(r["mehr"]) > 30:
         raise ValueError
     p[0][2] = p[-1][2] = 1
@@ -92,23 +92,23 @@ def clean_drawing(text, height):
 
 # --- Linien ----------------------------------------------------------------------------------
 
-def spline(P):
-    """Natürlicher kubischer Spline durch P, als Bézierstücke (Anfang, Griff, Griff, Ende)."""
+def spline(P, start=None, end=None):
+    """Kubischer Spline durch P, als Bézierstücke (Anfang, Griff, Griff, Ende). start und end: Richtung an den Enden, sonst laufen sie frei aus."""
     k = len(P)
     h = [max(math.dist(P[i], P[i + 1]), 1e-3) for i in range(k - 1)]
     m = [[0, 0] for _ in P]
     for c in (0, 1):
-        d, r = [], []
-        for i in range(1, k - 1):
-            a = 2 * (h[i - 1] + h[i])
-            b = 6 * ((P[i + 1][c] - P[i][c]) / h[i] - (P[i][c] - P[i - 1][c]) / h[i - 1])
-            if i > 1:
-                w = h[i - 1] / d[-1]
-                a, b = a - w * h[i - 1], b - w * r[-1]
-            d.append(a)
-            r.append(b)
-        for i in range(k - 2, 0, -1):
-            m[i][c] = (r[i - 1] - (h[i] * m[i + 1][c] if i < k - 2 else 0)) / d[i - 1]
+        s = [(P[i + 1][c] - P[i][c]) / h[i] for i in range(k - 1)]
+        rows = [(0, 2 * h[0], h[0], 6 * (s[0] - start[c])) if start else (0, 1, 0, 0)]                # je Punkt: links, Mitte, rechts, Ergebnis
+        rows += [(h[i - 1], 2 * (h[i - 1] + h[i]), h[i], 6 * (s[i] - s[i - 1])) for i in range(1, k - 1)]
+        rows.append((h[-1], 2 * h[-1], 0, 6 * (end[c] - s[-1])) if end else (0, 1, 0, 0))
+        u, v = [], []
+        for i, (a, b, r, e) in enumerate(rows):
+            d = b - (a * u[i - 1] if i else 0)
+            u.append(r / d)
+            v.append((e - (a * v[i - 1] if i else 0)) / d)
+        for i in range(k - 1, -1, -1):
+            m[i][c] = v[i] - (u[i] * m[i + 1][c] if i < k - 1 else 0)
     out = []
     for i in range(k - 1):
         A, B, q = P[i], P[i + 1], h[i] ** 2 / 18
@@ -117,13 +117,23 @@ def spline(P):
     return out
 
 
+def toward(a, b):
+    d = math.dist(a, b)
+    return [(b[0] - a[0]) / d, (b[1] - a[1]) / d] if d > 1e-3 else None
+
+
 def curves(p):
-    """Bézierstücke eines Laufs, eins je Punktpaar."""
-    out, a = [], 0
-    for i in range(1, len(p)):
-        if p[i][2] or i == len(p) - 1:
-            out += spline([q[:2] for q in p[a:i + 1]])
-            a = i
+    """Bézierstücke eines Laufs, eins je Punktpaar. An einem Übergang (2) geht eine Gerade ohne Knick in einen Bogen über oder umgekehrt."""
+    ends = [0] + [i for i in range(1, len(p)) if p[i][2] or i == len(p) - 1]
+    parts = [[q[:2] for q in p[a:b + 1]] for a, b in zip(ends, ends[1:])]
+    out, bent = [], False                                   # bent: Ist das Stück davor ein Bogen?
+    for k, P in enumerate(parts):
+        joins = k > 0 and p[ends[k]][2] == 2
+        now = len(P) > 2 or (joins and not bent)
+        start = toward(out[-1][2], out[-1][3]) if now and joins else None
+        after = parts[k + 1] if k + 1 < len(parts) and p[ends[k + 1]][2] == 2 else None
+        out += spline(P, start, toward(*after) if now and after and len(after) == 2 else None)
+        bent = now
     return out
 
 

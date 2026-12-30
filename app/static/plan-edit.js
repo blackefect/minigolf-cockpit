@@ -7,7 +7,7 @@ const FIELDS = ['name', 'text', 'ablegen', 'richtung', 'baelle', 'quelle'], COLO
 const INKS = { r: '#C8201A', b: '#1553C0', s: '#16201B' };
 
 let S = { runs: JSON.parse(el.runs.value), drawing: JSON.parse(el.drawing.value) };
-let cur = 0, point = -1, mode = 'e', fresh = [], hover = null, sketch = null, pen = 1, zoom = 1, mx = 500, my = H / 2, px = 1, stop = null;
+let cur = 0, point = -1, mode = 'e', fresh = [], kinds = [], base = 0, hover = null, sketch = null, pen = 1, zoom = 1, mx = 500, my = H / 2, px = 1, stop = null;
 let past = [], future = [], lastKey = '', lastAt = 0, timer = null;
 const run = () => S.runs[cur], clamp = (v, a, b) => Math.min(Math.max(v, a), b), round = v => Math.round(v * 10) / 10;
 
@@ -60,7 +60,7 @@ function draw() {
   const r = run();
   if (r && mode === 'n') {
     out.push(line(path(r.p), r.farbe, w * .8, 'run dim'));
-    const way = hover && fresh.length ? [...fresh, [...hover, 1]] : fresh;
+    const way = hover && fresh.length ? extended(hover)[0] : fresh;
     if (way.length > 1) out.push(line(path(way), r.farbe, w, 'run'));
     fresh.forEach(q => out.push(node('circle', { class: 'knob', cx: q[0], cy: q[1], r: 7 * px, fill: r.farbe, stroke: '#fff', 'stroke-width': 2 * px })));
   } else if (r) {
@@ -89,16 +89,16 @@ function buttons() {
   const r = run(), inner = r && point > 0 && point < r.p.length - 1;
   $('[data-do=undo]').disabled = !past.length; $('[data-do=redo]').disabled = !future.length;
   $('[data-do=out]').disabled = $('[data-do=whole]').disabled = zoom === 1; $('[data-do=in]').disabled = zoom >= 10;
-  document.querySelectorAll('[data-for]').forEach(n => { n.hidden = n.dataset.for !== mode || (!r && mode === 'e'); });
-  $('[data-do=back]').disabled = !fresh.length; $('[data-do=roll]').disabled = !r || mode === 'n'; $('[data-do=sketch]').disabled = $('[data-do=add]').disabled = mode === 'n' || mode === 's';
+  document.querySelectorAll('[data-for]').forEach(n => { n.hidden = !n.dataset.for.split(' ').includes(mode) || (!r && mode === 'e'); });
+  $('[data-do=back]').disabled = fresh.length <= base; $('[data-for=n] [data-do=done]').disabled = fresh.length <= Math.max(base, 1); $('[name=corner][value="2"]').parentNode.hidden = !inner; $('[data-do=roll]').disabled = !r || mode === 'n'; $('[data-do=sketch]').disabled = $('[data-do=add]').disabled = mode === 'n' || mode === 's';
   $('[data-do=forth]').disabled = cur < 1; $('[data-do=behind]').disabled = cur >= S.runs.length - 1; $('[data-do=empty]').disabled = !S.drawing.length;
   $('.where').textContent = r ? (point < 0 ? `${r.p.length} Punkte` : `Punkt ${point + 1} von ${r.p.length}`) : '';
   $('[data-do=remove]').hidden = !inner; $('[data-do=straight]').disabled = !r || r.p.length < 3;
-  document.querySelectorAll('[name=corner]').forEach(q => { q.checked = +q.value === (inner ? +!!r.p[point][2] : pen); });      // ohne Punkt: gilt für den nächsten
+  document.querySelectorAll('[name=corner]').forEach(q => { q.checked = +q.value === (inner ? r.p[point][2] : pen); });      // ohne Punkt: gilt für den nächsten
   $('.help').textContent = !r && mode !== 's' ? 'Lege mit „Neuer Lauf“ den ersten Lauf an. Seine Linie ziehst du dann zurecht.' : {
-    e: inner ? 'Gerade: Der Ball läuft gerade bis zum Punkt und prallt dort ab. Bogen: Er läuft rund hindurch.'
+    e: inner ? ['Bogen: Der Ball läuft rund durch den Punkt.', 'Gerade: Der Ball läuft gerade bis zum Punkt und prallt dort ab.', 'Übergang: Der Ball kommt gerade an und läuft ohne Knick als Bogen weiter, oder umgekehrt.'][r.p[point][2]]
       : pen ? 'Zieh an der Linie: Sie knickt dort wie an einer Bande und bleibt dazwischen gerade.' : 'Zieh an der Linie: Sie läuft als Bogen durch den neuen Punkt.',
-    n: 'Tippe der Reihe nach: Abschlag, jede Bande, Loch. ' + (HOLE ? 'Am Loch ist die Linie fertig.' : 'Zum Schluss „Fertig“.'),
+    n: (fresh.length ? `Tippe, wohin die Linie als Nächstes ${pen ? 'gerade' : 'im Bogen'} läuft. ` : 'Tippe zuerst auf den Abschlag. ') + (HOLE ? 'Am Loch ist sie fertig.' : 'Zum Schluss „Fertig“.'),
     s: 'Zeichne frei mit Finger oder Maus, zum Beispiel Hindernisse auf einem Foto.' }[mode] ?? '';
 }
 function panel() {
@@ -117,8 +117,21 @@ function panel() {
 }
 function refresh() { panel(); draw(); buttons(); }
 function setMode(m) {
-  if (mode === 'n' && fresh.length > 1) { commit(); run().p = fresh; changed(); }
-  fresh = []; hover = null; mode = m; point = -1; stop?.(); draw(); buttons();
+  if (mode === 'n' && fresh.length > Math.max(base, 1)) { commit(); run().p = fresh; changed(); }
+  fresh = []; kinds = []; base = 0; hover = null; mode = m; point = -1; stop?.(); draw(); buttons();
+}
+/** Die neue Linie samt q. kinds merkt je Stück, ob es gerade (1) oder ein Bogen (0) ist; daraus folgt die Art des Punkts dazwischen. */
+function extended(q) {
+  const way = fresh.map(o => [...o]), i = way.length - 1;
+  if (i > 0) way[i][2] = kinds[i] === pen ? pen : i === 1 && pen ? 1 : 2;
+  return [[...way, [...q, 1]], [...kinds, pen]];
+}
+function append() {                                 // ab dem gewählten Punkt weiter; sonst ab dem Ende, und wenn das im Loch liegt, ab dem Punkt davor
+  const p = run().p, n = p.length - 1, i = point >= 0 && point < n ? point : HOLE && dist(p[n], HOLE) < .1 ? n - 1 : n, bent = curves(p).map(c => +!c.bent);
+  setMode('n');
+  fresh = structuredClone(p.slice(0, i + 1)); kinds = [1, ...bent.slice(0, i)]; base = i + 1; fresh[i][2] = 1;
+  if (i > 0) pen = 0;
+  draw(); buttons();
 }
 function insert(i, q) {
   const c = curves(run().p)[i];
@@ -183,8 +196,8 @@ function release(e) {
   else if (d.kind === 'area' && !d.moved && e.type === 'pointerup') {
     if (mode === 'n') {
       const q = place(where(e), fresh.length > 0);
-      if (!fresh.length || dist(fresh.at(-1), q) > 3) fresh.push([...q, 1]);
-      if (fresh.length > 1 && HOLE && dist(q, HOLE) < .1) return setMode('e');
+      if (!fresh.length || dist(fresh.at(-1), q) > 3) [fresh, kinds] = extended(q);
+      if (fresh.length > Math.max(base, 1) && HOLE && dist(q, HOLE) < .1) return setMode('e');
     } else if (d.track) insert(...d.track);
     else point = -1;
   }
@@ -216,7 +229,7 @@ const actions = {
   in: () => zoomTo(zoom * 1.6), out: () => zoomTo(zoom / 1.6), whole: () => zoomTo(1),
   prev: () => { const n = run().p.length; point = (Math.max(point, 0) + n - 1) % n; draw(); buttons(); }, next: () => { point = (point + 1) % run().p.length; draw(); buttons(); },
   remove: removePoint, straight: () => { commit(); const p = run().p; run().p = [p[0], p.at(-1)]; point = -1; changed(); draw(); buttons(); },
-  fresh: () => setMode('n'), sketch: () => setMode('s'), done: () => setMode('e'), cancel: () => { fresh = []; setMode('e'); }, back: () => { fresh.pop(); draw(); buttons(); },
+  fresh: () => setMode('n'), sketch: () => setMode('s'), done: () => setMode('e'), append, cancel: () => { fresh = []; setMode('e'); }, back: () => { fresh.pop(); kinds.pop(); if (fresh.length > 1) fresh.at(-1)[2] = 1; draw(); buttons(); },
   copy: () => { commit(); S.runs.splice(cur + 1, 0, { ...structuredClone(run()), name: (run().name + ' (Kopie)').slice(0, 80), farbe: free() }); cur++; point = -1; changed(); refresh(); },
   forth: () => swap(-1), behind: () => swap(1),
   empty: () => { commit(); S.drawing = []; changed(); draw(); buttons(); },
@@ -238,9 +251,9 @@ form.addEventListener('change', e => {
   const { name, value } = e.target;
   if (name === 'run') { if (mode === 'n') setMode('e'); stop?.(); cur = +value; point = -1; refresh(); $(`[name=run][value="${cur}"]`).focus(); }
   else if (name === 'corner') {
-    pen = +value;
-    if (point > 0 && point < run().p.length - 1) { commit(); run().p[point][2] = pen; changed(); draw(); }
-    buttons();
+    if (value !== '2') pen = +value;
+    if (point > 0 && point < run().p.length - 1) { commit(); run().p[point][2] = +value; changed(); }
+    draw(); buttons();
   }
   else if (name === 'r_farbe') { commit(); run().farbe = value; changed(); refresh(); }
   else if (name === 'r_zeigen') { commit(); run().zeigen = e.target.checked; changed(); buttons(); }

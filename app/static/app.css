@@ -109,7 +109,7 @@ fieldset { border: 0; min-width: 0; display: grid; gap: var(--s1); } legend { fo
 .plan .lane { fill: var(--plan-lane); stroke: var(--plan-edge); stroke-width: 12; } .plan .tee { fill: none; stroke: var(--plan-edge); stroke-width: 6; stroke-dasharray: 22 14; } .plan .hole { fill: var(--plan-edge); }
 .halo, .line, .sketch { fill: none; stroke-linecap: round; stroke-linejoin: round; } .halo { stroke: #fff; } .run.dim { opacity: .4; } .ball { fill: #ffd25e; stroke: #16201b; stroke-width: 3; }
 .stage { display: grid; gap: var(--s4); grid-template-columns: minmax(0, 1fr); } .stage .plan { width: 100%; } .stage .tools:not(.row) { display: grid; gap: var(--s3); } .stage .row { gap: var(--s2); } .where { min-width: 116px; text-align: center; }
-.stage .row > .row + .row { margin-left: var(--s4); }
+.stage .row > .row[data-for] { display: contents; }
 .edit .plan { scroll-margin-block: var(--s4) 90px; width: 100%; height: auto; min-height: 200px; max-height: 70vh; cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
 .hit { fill: transparent; cursor: grab; } .track { fill: none; stroke: transparent; stroke-linecap: round; cursor: copy; } .chosen { fill: #ffd25e; stroke: #16201b; vector-effect: non-scaling-stroke; }
 .spots { width: 44px; height: 44px; flex: none; } .spots .ring { fill: none; stroke: currentColor; stroke-width: 4; } .spots g { fill: currentColor; } .place-at { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
@@ -125,6 +125,6 @@ main:has([name=hide]:checked) .run { display: none; }
 .names { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); } .lines { white-space: pre-line; }
 
 @media (max-width: 760px) {
-  .wide-only { display: none; } .stage .row > .row + .row { margin-left: 0; } .cols, .pair, .with-map { grid-template-columns: minmax(0, 1fr); } .card { padding: var(--s4); } .list a { padding-inline: var(--s4); }
+  .wide-only { display: none; } .cols, .pair, .with-map { grid-template-columns: minmax(0, 1fr); } .card { padding: var(--s4); } .list a { padding-inline: var(--s4); }
   main { padding-top: var(--s5); } .bar .brand { order: -2; } .bar .me { order: -1; gap: var(--s4); } .bar .wide { display: none; } .bar nav:not(.me) { flex-basis: 100%; } .tabs { gap: 0 var(--s4); } .tabs a { padding-bottom: var(--s2); }
 }
