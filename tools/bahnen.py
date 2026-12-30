@@ -49,10 +49,14 @@ def angle(m, p):
 
 class Lane:
     unit, box = 1, None        # Strichstärken im Verhältnis zu Beton; Abschlagfeld statt Abschlagkreis
+    spot, turn = 15, 0         # Ablegepunkte: Zentimeter je Einheit im Abschlagfeld (siehe FIELDS in plan.py), Spielrichtung in Grad
+    reach = 5                  # Lochplan: so viele Radien des Zielkreises weit zählen Grenzlinie und Hindernisse
+    middle = None              # Mitte des Abschlagfelds, wenn sie nicht der Abschlag ist
 
     def __init__(self, floor, tee, hole, circle=None, r=125):
         """floor: Flächen der Bahn, circle: Mitte des Zielkreises (gehört dazu)."""
         self.floor = floor + ([ring(circle, r)] if circle else [])
+        self.r = r
         self.tee, self.hole, self.circle, self.items, self.under, self.extra, self.way, self.outside = tee, hole, circle, [], [], [], [], []
 
     def fill(self, p, color, opacity=None, line=None, width=1.5, under=False):
@@ -235,6 +239,8 @@ def lanes():
     b[17].ramp((531, -16), (638, -26), (638, 26), (531, 16)).line([(531, -17), (638, -27)], WALL, 7).line([(531, 17), (638, 27)], WALL, 7).line([(638, -62.5), (638, 62.5)], WALL, 7).border((643, -62.5), (643, 62.5))
 
     b[18] = Lane([rect(0, -62.5, 624, 62.5), rect(624, -24, 1080, 24), rect(1078, -67, 1133, 67)], (54, 0), (1105, 0))   # schmale Steigung in den Auffangkasten
+    for lane in (b[5], b[11]):                                                                  # hier beginnt die Bahn schräg
+        lane.turn = angle(lane.bow[0], lane.tee) + 90
     m, r = b[5].bow
     b[5].way = [(*arc(m, r - 63, t, t + 1)[0], 0) for t in b[5].turns[::2]]
     m, r = b[11].bow
@@ -249,8 +255,22 @@ def lanes():
     return b
 
 
+def behind(b):
+    """Hinterer Teil der Bahn als Rechteck: von der Grenzlinie vor dem Zielkreis (sonst vom letzten Hindernis) bis zum Ende, ohne beides ein Stück der Geraden."""
+    def near(shapes):
+        gaps = [min(math.dist((a[0] + (c[0] - a[0]) * t / 8, a[1] + (c[1] - a[1]) * t / 8), b.hole) for a, c in zip(p, p[1:] + p[:1]) for t in range(8)) for p in shapes]
+        return min((g for g in gaps if b.r * 1.05 < g < b.r * b.reach), default=None)
+    limit = near([i[1] for i in b.items if i[0] == "line" and i[2] == "#B3261E"])
+    solid = near([i[1] for i in b.items + b.extra if i[0] == "fill"] + [i[1] for i in b.items if i[0] == "line" and i[2] == WALL and not i[4]])
+    gap = limit or solid
+    d = max(b.r * 1.45, gap + b.r * .4) if gap else b.r * 2.4
+    every = [p for s in b.floor for p in s] + [p for i in b.under for p in i[1]] + b.outside
+    x, y = [p[0] for p in every], [p[1] for p in every]
+    return [max(min(x), b.hole[0] - d), max(min(y), b.hole[1] - d), min(max(x), b.hole[0] + d), min(max(y), b.hole[1] + d)]
+
+
 def render(b, flip):
-    """(SVG, Höhe, Abschlag, Loch, Weg dazwischen)"""
+    """(SVG, Höhe und die übrigen Maße für bahnen.json)"""
     f = -1 if flip else 1
     under = [p for i in b.under for p in i[1]]
     every = [(x, y * f) for x, y in [p for s in b.floor for p in s] + under + b.outside]
@@ -279,9 +299,15 @@ def render(b, flip):
     tee, hole = at(b.tee), at(b.hole)
     dot = lambda c, r, more: f'<circle cx="{n(c[0])}" cy="{n(c[1])}" r="{n(round(r * u, 1))}" {more}/>'
     out += [f'<path d="{path(b.box, True)}" fill="{SHADOW}" fill-opacity="0.08" stroke="{WALL}" stroke-width="{n(round(2 * u, 1))}"/>'] if b.box else [dot(tee, 15, f'fill="none" stroke="{DARK}" stroke-width="{n(round(1.5 * u, 1))}"'), dot(tee, 4, f'fill="{DARK}"')]
+    t = math.radians(b.turn * f)
+    spot = [*at(b.middle or b.tee), round(math.cos(t), 3), round(math.sin(t), 3), round(b.spot * k, 1)]
+    ax, ay, bx, by = behind(b)
+    (ax, ay), (bx, by), m = at((ax, by if flip else ay)), at((bx, ay if flip else by)), 14 * u
+    ax, ay, bx, by = max(0, ax - m), max(0, ay - m), min(1000, bx + 2 * m), min(h, by + 2 * m)
+    back = [round(v) for v in (ax, ay, bx - ax, by - ay)]
     if b.circle:
         out.append(dot(hole, 6, f'fill="{DARK}"'))
-    return "".join(out + [item(i) for i in b.extra]) + "</svg>\n", h, tee, hole, [[*at(w), w[2]] for w in b.way]
+    return "".join(out + [item(i) for i in b.extra]) + "</svg>\n", {"height": h, "tee": tee, "hole": hole, "way": [[*at(w), w[2]] for w in b.way], "ring": False, "spot": spot, "back": back}
 
 
 if __name__ == "__main__":
@@ -295,7 +321,7 @@ if __name__ == "__main__":
         for nr, (name, b) in drawn.items():
             for flip in (False, True)[:2 if int(nr[:2]) in mirror else 1]:
                 key = f"{system}/{nr}{'m' if flip else ''}"
-                svg, h, tee, hole, way = render(b, flip)
+                svg, size = render(b, flip)
                 (ROOT / f"static/bahnen/{key}.svg").write_text(svg, encoding="utf-8")
-                known[key] = {"name": name + (", spiegelverkehrt" if flip else ""), "height": h, "tee": tee, "hole": hole, "way": way, "ring": False}
+                known[key] = {"name": name + (", spiegelverkehrt" if flip else ""), **size}
     file.write_text("{\n" + ",\n".join(f"{json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in sorted(known.items())) + "\n}\n", encoding="utf-8")

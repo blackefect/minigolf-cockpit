@@ -19,7 +19,7 @@ MAX_LANES = 36
 KEEP_VERSIONS = 50              # je Bahn
 MAX_UPLOAD = 20 * 1024 * 1024
 
-for name in ("lines", "stroke", "stroke_path", "course_map", "spots"):
+for name in ("lines", "stroke", "stroke_path", "course_map", "spots", "back_stroke"):
     bp.add_app_template_global(getattr(plan, name), "plan_" + name)
 bp.add_app_template_global(plan.COLORS, "RUN_COLORS")
 bp.add_app_template_global(plan.FIELDS, "TEE_FIELDS")
@@ -46,7 +46,7 @@ def plans_of(vid=None):
     """Pistenpläne einer oder aller Anlagen, nach Anlagen sortiert; position zählt die Anlagen durch."""
     found = db.rows("""SELECT c.*, v.name AS venue, v.place, dense_rank() OVER (ORDER BY lower(v.name), lower(v.place)) AS position, l.lanes, l.filled
                        FROM courses c JOIN venues v ON v.id = c.venue_id
-                       CROSS JOIN LATERAL (SELECT count(*) AS lanes, count(*) FILTER (WHERE image_id IS NOT NULL OR runs <> '[]' OR drawing <> '[]' OR notes <> '') AS filled
+                       CROSS JOIN LATERAL (SELECT count(*) AS lanes, count(*) FILTER (WHERE image_id IS NOT NULL OR runs <> '[]' OR target <> '[]' OR drawing <> '[]' OR notes <> '') AS filled
                                            FROM lanes WHERE course_id = c.id) l
                        WHERE %s::int IS NULL OR v.id = %s""", (vid, vid))
     return sorted(map(named, found), key=lambda c: (c["position"], c["label"].lower(), c["id"]))
@@ -65,15 +65,15 @@ def load_lane(c, nr):
     return found[0] if found else abort(404)
 
 
-def save_lane(cid, nr, notes, drawing, runs, image_id, art, remark="", version=None):
+def save_lane(cid, nr, notes, drawing, runs, target, image_id, art, remark="", version=None):
     """Neuer Stand einer Bahn, zugleich eine Fassung. Mit version nur, wenn niemand schneller war; sonst False."""
-    done = db.run("""UPDATE lanes SET notes = %s, drawing = %s, runs = %s, image_id = %s, art = %s, version = version + 1, changed = now(), changed_by = %s
+    done = db.run("""UPDATE lanes SET notes = %s, drawing = %s, runs = %s, target = %s, image_id = %s, art = %s, version = version + 1, changed = now(), changed_by = %s
                      WHERE course_id = %s AND nr = %s AND (%s::text IS NULL OR version::text = %s)""",
-                  (notes, Jsonb(drawing), Jsonb(runs), image_id, art, g.user["id"], cid, nr, version, version)).rowcount
+                  (notes, Jsonb(drawing), Jsonb(runs), Jsonb(target), image_id, art, g.user["id"], cid, nr, version, version)).rowcount
     if not done:
         return False
-    db.run("INSERT INTO lane_versions (course_id, nr, author, remark, notes, drawing, runs, image_id, art) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-           (cid, nr, g.user["name"], remark, notes, Jsonb(drawing), Jsonb(runs), image_id, art))
+    db.run("INSERT INTO lane_versions (course_id, nr, author, remark, notes, drawing, runs, target, image_id, art) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+           (cid, nr, g.user["name"], remark, notes, Jsonb(drawing), Jsonb(runs), Jsonb(target), image_id, art))
     db.run("""DELETE FROM lane_versions WHERE course_id = %s AND nr = %s
               AND id NOT IN (SELECT id FROM lane_versions WHERE course_id = %s AND nr = %s ORDER BY id DESC LIMIT %s)""", (cid, nr, cid, nr, KEEP_VERSIONS))
     drop_unused_images()
@@ -147,7 +147,7 @@ def course_edit(cid):
             count = int(count)
             if cid:
                 full = db.value("""SELECT max(nr) FROM lanes WHERE course_id = %s AND nr > %s
-                                   AND (image_id IS NOT NULL OR runs <> '[]' OR drawing <> '[]' OR notes <> '')""", (cid, count))
+                                   AND (image_id IS NOT NULL OR runs <> '[]' OR target <> '[]' OR drawing <> '[]' OR notes <> '')""", (cid, count))
                 if full:
                     raise Invalid(f"Bahn {full} hat schon einen Plan und würde wegfallen. Leere sie zuerst.")
                 db.run("UPDATE courses SET name = %s, venue_id = %s, system = %s, notes = %s, source = %s WHERE id = %s", (name, venue, system, notes, source, cid))
@@ -156,7 +156,7 @@ def course_edit(cid):
             else:
                 cid = db.value("INSERT INTO courses (name, venue_id, system) VALUES (%s, %s, %s) RETURNING id", (name, venue, system))
             db.run("INSERT INTO lanes (course_id, nr) SELECT %s, generate_series(1, %s) ON CONFLICT DO NOTHING", (cid, count))
-            for b in db.rows("SELECT nr FROM lanes WHERE course_id = %s AND nr > %s AND runs = '[]' AND drawing = '[]'", (cid, len(lanes) if system == c["system"] else 0)):
+            for b in db.rows("SELECT nr FROM lanes WHERE course_id = %s AND nr > %s AND runs = '[]' AND target = '[]' AND drawing = '[]'", (cid, len(lanes) if system == c["system"] else 0)):
                 db.run("UPDATE lanes SET art = %s WHERE course_id = %s AND nr = %s", (plan.standard_art(system, b["nr"]), cid, b["nr"]))     # nur Bahnen ohne Linien
             for nr in range(1, count + 1):
                 if f"lane_{nr}" in f:
@@ -245,7 +245,9 @@ def lane_edit(cid, nr):
                 raise Invalid("Die Hinweise sind zu lang (höchstens 4000 Zeichen).")
             b["drawing"] = plan.clean_drawing(f.get("drawing"), b["height"])
             b["runs"] = plan.clean_runs(f.get("runs"), b["height"])
-            if not save_lane(cid, nr, b["notes"], b["drawing"], b["runs"], b["image_id"], b["art"], version=f.get("version", "")):
+            if "target" in f:                                       # fehlt nur auf Seiten, die vor dem Lochplan geöffnet wurden
+                b["target"] = plan.clean_runs(f["target"], b["height"], True)
+            if not save_lane(cid, nr, b["notes"], b["drawing"], b["runs"], b["target"], b["image_id"], b["art"], version=f.get("version", "")):
                 raise Invalid("Jemand anderes hat diese Bahn inzwischen geändert. Wenn du noch einmal speicherst, gilt dein Stand.")     # der eigene bleibt im Formular
             db.run("UPDATE lanes SET name = %s WHERE course_id = %s AND nr = %s", (b["name"], cid, nr))
             flash(f"Bahn {nr} gespeichert.", "ok")
@@ -261,9 +263,11 @@ def art_choices(c, lanes):
     return [("", plan.SHAPE["name"])] + [(k, a["name"]) for k, a in plan.ARTS.items() if k in keys]
 
 
-def restart(runs, art, height):
+def restart(b, art, height):
     """Texte der Läufe bleiben, die Linien beginnen auf dem neuen Hintergrund von vorn."""
-    return [{**r, "p": plan.first_line(plan.background(art, height))} for r in runs]
+    back = plan.background(art, height)
+    field = plan.tee_field(db.value("SELECT system FROM courses WHERE id = %s", (b["course_id"],)), art, back["ring"])
+    return [{**r, "p": plan.first_line(back, field, r["abl"])} for r in b["runs"]]
 
 
 @bp.post("/<int:cid>/bahn/<int:nr>/foto")
@@ -274,7 +278,7 @@ def photo(cid, nr):
     request.max_content_length = MAX_UPLOAD
     try:
         iid, height = (None, None) if request.form.get("remove") else add_image(request.files.get("photo"))
-        save_lane(cid, nr, b["notes"], [], restart(b["runs"], b["art"], height), iid, b["art"], "neues Foto" if iid else "Foto entfernt")
+        save_lane(cid, nr, b["notes"], [], restart(b, b["art"], height), [], iid, b["art"], "neues Foto" if iid else "Foto entfernt")
         flash("Foto gespeichert. Jetzt kannst du darauf zeichnen." if iid else "Foto entfernt.", "ok")
     except Invalid as e:
         flash(str(e), "error")
@@ -300,9 +304,10 @@ def change_art(b, key):
     """Andere Grafik für eine Bahn; True, wenn es nur die gespiegelte ist."""
     if key and key == plan.mirrored(b["art"]) and not b["image_id"]:
         runs, drawing = plan.mirror(b["runs"], b["drawing"], b["height"])
-        save_lane(b["course_id"], b["nr"], b["notes"], drawing, runs, None, key, "gespiegelt")
+        target, _ = plan.mirror(b["target"], [], b["height"])
+        save_lane(b["course_id"], b["nr"], b["notes"], drawing, runs, target, None, key, "gespiegelt")
         return True
-    save_lane(b["course_id"], b["nr"], b["notes"], [], restart(b["runs"], key, None), None, key, "andere Grafik")
+    save_lane(b["course_id"], b["nr"], b["notes"], [], restart(b, key, None), [], None, key, "andere Grafik")
     return False
 
 
@@ -333,7 +338,7 @@ def arts(cid):
         return redirect(url_for(".arts" if late else ".course", cid=cid))
     choices = art_choices(c, lanes)
     return render_template("pistenplaene/arts.html", c=c, lanes=lanes, choices=choices, heights={k: plan.ARTS[k]["height"] for k, _ in choices if k},
-                           shape={**plan.background(None, None), "runs": [], "drawing": [], "image_id": None})
+                           shape={**plan.background(None, None), "runs": [], "target": [], "drawing": [], "image_id": None})
 
 
 @bp.get("/<int:cid>/bahn/<int:nr>/fassungen")
@@ -349,6 +354,6 @@ def versions(cid, nr):
 @requires("pistenplaene", "bearbeiten")
 def restore(cid, nr, vid):
     v = db.row("SELECT * FROM lane_versions WHERE course_id = %s AND nr = %s AND id = %s", (cid, nr, vid)) or abort(404)
-    save_lane(cid, nr, v["notes"], v["drawing"], v["runs"], v["image_id"], v["art"], f"zurückgeholt vom {v['at'].astimezone(BERLIN):%d.%m.%Y, %H:%M} Uhr")
+    save_lane(cid, nr, v["notes"], v["drawing"], v["runs"], v["target"], v["image_id"], v["art"], f"zurückgeholt vom {v['at'].astimezone(BERLIN):%d.%m.%Y, %H:%M} Uhr")
     flash("Fassung zurückgeholt.", "ok")
     return redirect(url_for(".lane", cid=cid, nr=nr))

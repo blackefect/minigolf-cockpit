@@ -3,5 +3,5 @@
 {% block content %}{% if c.notes %}<p class="lines">{{ c.notes }}</p>{% endif %}
 {% if lanes|selectattr('runs')|list %}{{ ui.check('hide', 'Linien ausblenden', autocomplete='off') }}{% endif %}
 <div class="{{ 'with-map' if map }}">{% if map %}<section class="map-box">{{ draw_map(map, c.id) }}</section>{% endif %}
-<ul class="tiles{{ ' wide' if lanes|selectattr('height', 'lt', 800)|list }}">{% for b in lanes %}<li><a class="card" href="{{ url_for('.lane', cid=c.id, nr=b.nr) }}">{{ plan(b, small=true) }}<span><b>Bahn {{ b.nr }}</b>{% if b.name %}<span>{{ b.name }}</span>{% endif %}{% if not (b.image_id or b.runs or b.drawing or b.notes) %}<span class="muted small">Noch kein Plan</span>{% endif %}</span></a></li>{% endfor %}</ul></div>
+<ul class="tiles{{ ' wide' if lanes|selectattr('height', 'lt', 800)|list }}">{% for b in lanes %}<li><a class="card" href="{{ url_for('.lane', cid=c.id, nr=b.nr) }}">{{ plan(b, small=true) }}<span><b>Bahn {{ b.nr }}</b>{% if b.name %}<span>{{ b.name }}</span>{% endif %}{% if not (b.image_id or b.runs or b.target or b.drawing or b.notes) %}<span class="muted small">Noch kein Plan</span>{% endif %}</span></a></li>{% endfor %}</ul></div>
 {% if c.source %}<footer class="muted small lines">{{ c.source }}</footer>{% endif %}{% endblock %}

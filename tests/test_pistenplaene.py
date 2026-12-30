@@ -1,9 +1,11 @@
 import html
 import io
 import json
+import math
 import re
 from pathlib import Path
 
+from app.pistenplaene import plan
 from conftest import ORIGIN
 from PIL import Image
 from test_app import group
@@ -351,3 +353,45 @@ def test_tee_field(admin, sql):
         assert hint in t and mark in t, system
         assert mark in admin.post(url + "/bearbeiten", version="1", runs=json.dumps([run()]))
         assert admin.c.get(f"{P}/{cid}/pdf").data.startswith(b"%PDF")
+
+
+def test_start_points(admin, sql):
+    """Eine Linie beginnt an den Ablegepunkten des Laufs, auf jeder Grafik im Abschlagfeld."""
+    back = plan.background("miniaturgolf/01", None)
+    x, y = back["tee"]
+    assert plan.starts(back, "rechteck", []) == [[x, y]]
+    front, right = plan.starts(back, "rechteck", [[0, 1], [1.25, 0]])
+    assert front[0] > x and front[1] == y and right[0] == x and right[1] > y                     # vorn ist zum Loch, rechts davon unten
+    assert plan.starts(plan.background(None, 700), "kreis", [[0, 1]]) == [[500, 630]]             # Foto: Lage unbekannt
+    for key, a in plan.ARTS.items():
+        field = plan.tee_field("", key, a["ring"])
+        f, (left, top, w, h) = plan.FIELDS[field], a["back"]
+        assert 0 <= left < left + w <= 1000 and 0 <= top < top + h <= a["height"] and left <= a["hole"][0] <= left + w and top <= a["hole"][1] <= top + h, key
+        for q in plan.starts(plan.background(key, None), field, [[u * f["x"], v * f["y"]] for u in (-1, 1) for v in (-1, 1)]):
+            assert 0 < q[0] < 1000 and 0 < q[1] < a["height"] and math.dist(q, a["tee"]) < 70, key
+    course(admin)
+    save(admin, 1, 1, [run(abl=[[0, 1]])])
+    admin.post(P + "/1/bahn/1/grafik", art="miniaturgolf/01")
+    assert sql("SELECT runs FROM lanes WHERE nr = 1")[0]["runs"][0]["p"][0][:2] == front                     # neue Grafik: wieder am Ablegepunkt
+
+
+def test_target_plan(admin, sql):
+    course(admin)
+    zone = [[700, 80], [760, 80], [760, 140]]
+    items = [run(name="Punkt 1", p=[[700, 60, 1], [879.6, 112.2, 1]]), run(name="Bereich <1>", text="Weich schieben", zone=zone, p=[[740, 100, 1], [879.6, 112.2, 1]])]
+    save(admin, 1, 1, [run(zone=zone)], target=json.dumps(items))
+    stored = sql("SELECT target FROM lanes WHERE nr = 1")[0]["target"]
+    assert [t["zone"] for t in stored] == [[], zone] and "zone" not in sql("SELECT runs FROM lanes WHERE nr = 1")[0]["runs"][0]
+    t = admin.get(P + "/1/bahn/1")
+    assert "Weich schieben" in t and "Bereich &lt;1&gt;" in t and 'class="zone"' in t and "Bereich <1>" not in t
+    assert "Lochplan" in admin.get(P + "/1/bahn/1/fassungen") and admin.c.get(P + "/1/pdf").data[:4] == b"%PDF"
+    save(admin, 1, 2, [run()])                                                                     # alte Seite ohne das Feld: nichts geht verloren
+    assert len(sql("SELECT target FROM lanes WHERE nr = 1")[0]["target"]) == 2
+    for bad in ("{", json.dumps([run(zone=[[1, 2]])]), json.dumps([run(zone=[["x", 2]] * 3)]), json.dumps([run(zone=5)])):
+        assert "Der Lochplan konnte nicht gelesen werden" in admin.post(P + "/1/bahn/1/bearbeiten", version="3", runs="[]", target=bad)
+    save(admin, 5, 1, [], target=json.dumps(items))
+    assert "Bahn 5 hat schon einen Plan" in admin.post(P + "/1/bearbeiten", venue="1", system="beton", count="4")
+    admin.post(P + "/1/bahn/5/grafik", art="beton/05m")
+    assert sql("SELECT target FROM lanes WHERE nr = 5")[0]["target"][1]["zone"][0] == [700, 275]                # gespiegelt
+    admin.post(P + "/1/bahn/5/grafik", art="beton/01")
+    assert sql("SELECT target FROM lanes WHERE nr = 5")[0]["target"] == []

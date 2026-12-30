@@ -15,7 +15,7 @@ LIGHT, GREY, EDGE, GOAL = "#C3C8CB", "#A5ACB1", "#8C8D86", "#9CC3A5"
 
 
 class Mini(Lane):
-    unit = .58
+    unit, spot = .58, 20
 
     def __init__(self, floor=None, circle=(MID, 0), tee=(20, 0), hole=None, box=None):
         super().__init__([rect(0, -45, MID, 45)] if floor is None else floor, tee, hole or circle, circle, 70)
@@ -285,6 +285,7 @@ def lanes():
     m.fill(q((650, 969), (793, 999), (714, 999)), GREY).wall(*q((650, 969), (793, 999)), width=6).border(*q((741, 882), (727, 985))).wall(*q((757, 795), (741, 882)), width=10)
     m.line(q((807, 839)) + arc(c, 50, -150, 150) + q((793, 955), (807, 839)))
     m.way = [(*q((731, 980))[0], 1)]
+    m.turn = math.degrees(math.atan2(564 - 526, 161 - 77))
 
     q = px(2.32, 3, 1390)
     b["30"] = m = straight().relay(468).frame(293.5, -25, 426, 25)

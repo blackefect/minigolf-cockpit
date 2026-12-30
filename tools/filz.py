@@ -16,7 +16,7 @@ LINE = 190                                 # Grenzlinie flacher Bahnen: 50 cm hi
 
 
 class Filz(Mini):
-    unit = .87
+    unit, spot, middle, reach = .87, 15.5, (15.5, 0), 3
 
     def __init__(self, start=None, end=None, floor=None, at=None, turn=0, hole=None):
         """start: hier beginnt das Zielfeld; end: Bahn ohne Zielfeld, Länge; at und turn: Zielfeld an anderer Stelle und Richtung."""
@@ -26,6 +26,7 @@ class Filz(Mini):
         if not end:
             lane.append([self.put(*p) for p in ((0, -45), (75, -120), (165, -120), (240, -45), (240, 45), (165, 120), (75, 120), (0, 45))])
         Lane.__init__(self, lane, (22, 0), hole or self.put(120, 0))
+        self.r = 120
         self.circle, self.box = self.hole, rect(0, -10, 45, 10)
         self.fill(rect(0, -90, 90, 90), SHADOW, .06).fill(rect(0, -10, 140, 10), "#F4F3EF", line=EDGE, width=2)
 

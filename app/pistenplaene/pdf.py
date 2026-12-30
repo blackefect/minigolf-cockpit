@@ -42,7 +42,8 @@ def draw_svg(pdf, svg, height, x, y, w):
 
 def lines_svg(lines, width):
     g = 'fill="none" stroke-linecap="round" stroke-linejoin="round"'
-    out = "".join(f'<path {g} transform="translate({q["x"]} {q["y"]})" d="{q["d"]}" stroke="#FFFFFF" stroke-width="{width * 1.6:.1f}"/>' for q in lines)
+    out = "".join(f'<path transform="translate({q["x"]} {q["y"]})" d="{q["zone"]}" fill="{q["color"]}" fill-opacity="0.22" stroke="{q["color"]}" stroke-width="{width * .5:.1f}"/>' for q in lines if q["zone"])
+    out += "".join(f'<path {g} transform="translate({q["x"]} {q["y"]})" d="{q["d"]}" stroke="#FFFFFF" stroke-width="{width * 1.6:.1f}"/>' for q in lines)
     return out + "".join(f'<path {g} transform="translate({q["x"]} {q["y"]})" d="{q["d"]}" stroke="{q["color"]}" stroke-width="{width:.1f}"/>'
                          f'<circle cx="{q["start"][0] + q["x"]}" cy="{q["start"][1] + q["y"]}" r="{width * 1.5:.1f}" fill="{q["color"]}"/>' for q in lines)
 
@@ -51,7 +52,7 @@ def as_svg(inner, w, h):
     return SVGObject(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">{inner}</svg>')
 
 
-def draw_lane(pdf, b, runs, images, x, y, w):
+def draw_lane(pdf, b, runs, images, x, y, w, width=None):
     """Hintergrund, Skizze und Läufe einer Bahn."""
     h = b["height"]
     if b["image_id"]:
@@ -65,10 +66,18 @@ def draw_lane(pdf, b, runs, images, x, y, w):
         c = plan.INKS[e["c"]]
         inner += (f'<circle cx="{e["p"][0][0]}" cy="{e["p"][0][1]}" r="24" fill="{c}"/>' if e["t"] == "p" else
                   f'<path d="{plan.stroke_path(e["p"])}" fill="none" stroke="{c}" stroke-width="{plan.stroke(h)}" stroke-linecap="round" stroke-linejoin="round"/>')
-    width = plan.stroke(h)
+    width = width or plan.stroke(h)
     inner += lines_svg(plan.lines(runs, width), width)
     if inner:
         draw_svg(pdf, as_svg(inner, 1000, h), h, x, y, w)
+
+
+def draw_back(pdf, b, images, x, y, w):
+    """Lochplan: der hintere Teil der Bahn in Breite w."""
+    left, top, cw, ch = b["back"]
+    k = w / cw
+    with pdf.rect_clip(x, y, w, ch * k):
+        draw_lane(pdf, b, b["target"], images, x - left * k, y - top * k, 1000 * k, plan.back_stroke(b))
 
 
 class Column:
@@ -135,7 +144,7 @@ def lane_block(pdf, b, images, x, y, w, draw, flow=False):
         body, page = Column(pdf, x + pw + 4, col.y, w - pw - 4, draw, flow), pdf.page
     else:
         body, page = Column(pdf, x, col.y + ph + 1.5, w, draw, flow), pdf.page
-    for r in b["runs"]:
+    def entry(r, target=False):
         body.room(9)
         if draw:
             pdf.set_fill_color(int(r["farbe"][1:3], 16), int(r["farbe"][3:5], 16), int(r["farbe"][5:], 16))
@@ -156,13 +165,25 @@ def lane_block(pdf, b, images, x, y, w, draw, flow=False):
         for label, value in (("Richtung", "" if r["abl"] or r["ablegen"] else r["richtung"]), ("Bälle", r["baelle"]), *((m["k"] or "Angabe", m["v"]) for m in r["mehr"])):
             if value:
                 body.text(f"{label}: {value}")
-        if not r["zeigen"]:                             # in der großen Zeichnung ausgeblendet: eigene kleine
+        if not r["zeigen"] and not target:                             # in der großen Zeichnung ausgeblendet: eigene kleine
             sw = min(body.w, 50 if not portrait else 22)
             body.room(sw * b["height"] / 1000 + 2)
             if draw:
                 draw_lane(pdf, {**b, "drawing": []}, [{**r, "zeigen": True}], images, body.x, body.y + 1, sw)
             body.y += sw * b["height"] / 1000 + 2
         body.y += 1.6
+    for r in b["runs"]:
+        entry(r)
+    if b["target"]:
+        cw, ch = b["back"][2:]
+        sw = min(body.w, 55 * cw / ch)
+        body.room(sw * ch / cw + 16)
+        body.text("Lochplan", 11, True)
+        if draw:
+            draw_back(pdf, b, images, body.x, body.y + 1, sw)
+        body.y += sw * ch / cw + 3
+        for r in b["target"]:
+            entry(r, True)
     body.text(b["notes"], color=GREY)
     return body.y if pdf.page != page else max(body.y, col.y + ph)
 

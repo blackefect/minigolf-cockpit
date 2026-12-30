@@ -4,33 +4,36 @@
 {% block content %}<div class="note warn draft" hidden><p><span></span></p><div class="row">{{ act('Entwurf laden', 'load') }}{{ act('Entwurf verwerfen', 'discard') }}</div></div>
 <noscript><p class="note warn">Zum Bearbeiten der Läufe muss JavaScript eingeschaltet sein. Hinweise, Grafik und Foto gehen auch ohne.</p></noscript>
 <form method="post" class="stack" id="plan-form" autocomplete="off"{% if request.method == 'POST' %} data-dirty{% endif %}>
-<input type="hidden" name="version" value="{{ b.version }}"><input type="hidden" name="drawing" value="{{ b.drawing|tojson|forceescape }}"><input type="hidden" name="runs" value="{{ b.runs|tojson|forceescape }}">
+<input type="hidden" name="version" value="{{ b.version }}"><input type="hidden" name="drawing" value="{{ b.drawing|tojson|forceescape }}"><input type="hidden" name="runs" value="{{ b.runs|tojson|forceescape }}"><input type="hidden" name="target" value="{{ b.target|tojson|forceescape }}">
 <div class="{{ 'cols' if b.height > 800 else 'stack' }}"><section class="stage edit">{{ plan(b, label='Zeichenfläche für Bahn %d'|format(b.nr), edit=true) }}
   <div class="tools needs-js" hidden>
-    <div class="row"><div class="row">{{ act('−', 'out', **{'aria-label': 'Verkleinern'}) }}{{ act('+', 'in', **{'aria-label': 'Vergrößern'}) }}{{ act('Ganze Bahn', 'whole') }}{{ act('↶', 'undo', **{'aria-label': 'Rückgängig'}) }}{{ act('↷', 'redo', **{'aria-label': 'Wiederholen'}) }}</div>
+    <div class="row">{{ ui.choice('part', 'Ansicht', [('runs', 'Ganze Bahn'), ('target', 'Lochplan')], 'runs') }}</div>
+    <div class="row"><div class="row">{{ act('−', 'out', **{'aria-label': 'Verkleinern'}) }}{{ act('+', 'in', **{'aria-label': 'Vergrößern'}) }}{{ act('Alles zeigen', 'whole') }}{{ act('↶', 'undo', **{'aria-label': 'Rückgängig'}) }}{{ act('↷', 'redo', **{'aria-label': 'Wiederholen'}) }}</div>
       <div class="row" data-for="e">{{ act('‹', 'prev', **{'aria-label': 'Voriger Punkt'}) }}<span class="where"></span>{{ act('›', 'next', **{'aria-label': 'Nächster Punkt'}) }}</div>
       <div class="row" data-for="e n">{{ ui.choice('corner', 'Verlauf der Linie', [('1', 'Gerade'), ('0', 'Bogen'), ('2', 'Übergang')], '1') }}</div>
       <div class="row" data-for="e">{{ act('Punkt löschen', 'remove') }}{{ act('Ab hier neu', 'onward') }}{{ act('Anhängen', 'append') }}{{ act('Gerader Stoß', 'straight') }}{{ act('Neu zeichnen', 'fresh') }}</div>
       <div class="row" data-for="n">{{ act('Punkt zurück', 'back') }}{{ act('Fertig', 'done', 'primary') }}{{ act('Abbrechen', 'cancel') }}</div>
+      <div class="row" data-for="t z">{{ act('Abbrechen', 'cancel') }}</div>
       <div class="row" data-for="s">{{ act('Skizze leeren', 'empty') }}{{ act('Skizze fertig', 'done', 'primary') }}</div></div>
     <p class="help muted small"></p>
-    <div class="row">{{ act('Ball rollen', 'roll', 'primary') }}<fieldset class="choice" id="run-list"><legend class="hide">Lauf auswählen</legend></fieldset>{{ act('+ Neuer Lauf', 'add') }}{{ act('Skizze', 'sketch') }}</div></div></section>
-<div class="{{ 'stack' if b.height > 800 else 'cols' }}"><section class="card panel needs-js" hidden><h2>Dieser Lauf</h2><div class="form full">
+    <div class="row">{{ act('Ball rollen', 'roll', 'primary') }}<fieldset class="choice" id="run-list"><legend class="hide">Auswählen</legend></fieldset>{{ act('+ Neuer Lauf', 'add', **{'data-part': 'runs'}) }}{{ act('Skizze', 'sketch', **{'data-part': 'runs'}) }}{{ act('+ Punkt', 'spot', **{'data-part': 'target'}) }}{{ act('+ Bereich', 'area', **{'data-part': 'target'}) }}</div></div></section>
+<div class="{{ 'stack' if b.height > 800 else 'cols' }}"><section class="card panel needs-js" hidden><h2>Dieser Lauf</h2>
+    <div class="row" data-part="target">{{ act('Bereich zeichnen', 'zone') }}{{ act('Bereich entfernen', 'nozone') }}</div><div class="form full">
     {{ ui.field('r_name', 'Name', required=none, maxlength=80, placeholder='Zum Beispiel Vorlauf') }}
     {{ ui.field('r_text', 'Beschreibung', required=none, rows=3, maxlength=4000) }}
     {{ ui.field('r_baelle', 'Bälle', required=none, rows=2, maxlength=4000) }}
     {{ ui.field('r_richtung', 'Richtung', required=none, maxlength=4000) }}
-    <div class="place-edit">{{ ui.field('r_ablegen', 'Ablegen', required=none, maxlength=4000, hint='Tippe ' ~ TEE_FIELDS[b.field].where ~ ', um Ablegepunkte zu setzen oder zu entfernen. Oben ist in Spielrichtung.') }}{{ spots([], b.field, edit=true) }}</div>
+    <div class="place-edit" data-part="runs">{{ ui.field('r_ablegen', 'Ablegen', required=none, maxlength=4000, hint='Tippe ' ~ TEE_FIELDS[b.field].where ~ ', um Ablegepunkte zu setzen oder zu entfernen. Oben ist in Spielrichtung. Nur dort kann die Linie beginnen.') }}{{ spots([], b.field, edit=true) }}</div>
     {{ ui.field('r_mehr', 'Eigene Angaben', required=none, rows=2, maxlength=4000, hint='Je Zeile eine, zum Beispiel „Schläger: hart“') }}
     <div class="field"><b>Farbe</b>{{ ui.choice('r_farbe', 'Farbe', RUN_COLORS.items(), '', dots=true) }}</div>
     {{ ui.field('r_dauer', 'Dauer in Sekunden', type='number', required=none, min='0.5', max=60, step='0.1', hint='So lange rollt der Ball') }}
     {{ ui.field('r_quelle', 'Hinweis unter dem Lauf', required=none, maxlength=4000) }}
     {{ ui.check('r_zeigen', 'In den Zeichnungen zeigen', true, hint='Ausgeblendete Läufe stehen weiter bei den Angaben und klein im PDF.') }}
-    <div class="row">{{ act('Verdoppeln', 'copy') }}{{ act('Weiter nach vorn', 'forth') }}{{ act('Weiter nach hinten', 'behind') }}{{ act('Lauf löschen', 'drop') }}</div></div></section>
+    <div class="row">{{ act('Verdoppeln', 'copy') }}{{ act('Weiter nach vorn', 'forth') }}{{ act('Weiter nach hinten', 'behind') }}{{ act('Löschen', 'drop') }}</div></div></section>
   <section class="card"><h2>Bahn {{ b.nr }}</h2><div class="form full">{{ ui.field('lane_name', 'Name der Bahn', b.name, required=none, maxlength=60) }}{{ ui.field('notes', 'Hinweise', b.notes, required=none, rows=5, maxlength=4000) }}</div></section></div></div>
 <div class="savebar">{{ ui.button('Plan speichern') }}{% if b.nr < last %}{{ ui.button('Speichern und weiter', '', name='next', value='1') }}{% endif %}{{ ui.link('Abbrechen', url_for('.lane', cid=c.id, nr=b.nr), 'wide-only') }}<span class="state muted small" role="status"></span></div></form>
 <section class="card" id="background"><h2>Bild der Bahn</h2><p class="note warn when-dirty" hidden>Speichere zuerst deinen Plan. Danach kannst du das Bild wechseln.</p>
-  {% if b.runs or b.drawing %}<p class="muted">Bei einem anderen Bild beginnen die Linien von vorn, Texte und Bälle bleiben. Beim Spiegeln wandern die Linien mit. Über „Fassungen“ kommst du zurück.</p>{% endif %}
+  {% if b.runs or b.target or b.drawing %}<p class="muted">Bei einem anderen Bild beginnen die Linien von vorn, Texte und Bälle bleiben. Skizze und Lochplan fallen weg. Beim Spiegeln wandert alles mit. Über „Fassungen“ kommst du zurück.</p>{% endif %}
   {% set other = plan_mirrored(b.art) %}{% if other and not b.image_id %}<form method="post" action="{{ url_for('.art', cid=c.id, nr=b.nr) }}">{{ ui.button('Bahn spiegeln', '', name='art', value=other) }}</form>{% endif %}
   <form method="post" class="form" action="{{ url_for('.art', cid=c.id, nr=b.nr) }}">{{ ui.select('art', 'Grafik', arts, b.art or '') }}<div>{{ ui.button('Grafik übernehmen', '') }}</div></form>
   <form method="post" enctype="multipart/form-data" class="form" action="{{ url_for('.photo', cid=c.id, nr=b.nr) }}">{{ ui.field('photo', 'Eigenes Foto', type='file', required=true, accept='image/jpeg,image/png,image/webp', hint='JPEG, PNG oder WebP, höchstens 20 MB') }}<div>{{ ui.button('Foto ersetzen' if b.image_id else 'Foto hochladen', '') }}</div></form>

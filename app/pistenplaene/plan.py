@@ -4,6 +4,8 @@ Zeichenfläche: immer 1000 breit, die Höhe folgt dem Hintergrund.
 Lauf:   {name, farbe, zeigen, text, ablegen, abl, richtung, baelle, mehr: [{k, v}], quelle, dauer, p: [[x, y, Art], ...]}
         Art 0 Bogen: glatte Kurve durch den Punkt, 1 Gerade: Knick wie an der Bande, 2 Übergang: von der Geraden ohne Knick in den Bogen (oder umgekehrt).
         abl sind Ablegepunkte im Abschlagfeld (siehe FIELDS): x nach rechts, y in Spielrichtung, beim Kreis ist 1 der Rand.
+        zone nur im Lochplan: Umriss des Bereichs [[x, y], ...], leer bei einem Punkt.
+Lochplan: Liste wie die Läufe; die Linie beginnt, wo der Ball liegt. Gezeichnet wird er auf dem hinteren Teil der Bahn (back).
 Skizze: Liste von {t: "f" Strich | "p" Punkt, c: Farbe, p: [[x, y], ...]}
 Dieselben Kurven rechnet static/plan-lib.js im Browser.
 """
@@ -24,9 +26,9 @@ MAX_PIXELS = 60_000_000
 # Abschlagfeld je Art: Kreis (ring: mit äußerem Ring), Rechteck 50 × 40 cm oder Blech. x, y: wie weit Ablegepunkte reichen; front: so weit läuft das Blech nach vorn weiter
 FIELDS = {"kreis": {"x": 1, "y": 1, "where": "in den Kreis"}, "ring": {"x": 1.42, "y": 1.42, "where": "in den Kreis"},
           "rechteck": {"x": 1.25, "y": 1, "where": "in das Rechteck"}, "blech": {"x": .6, "y": 1, "front": 1.9, "where": "auf den hinteren Teil des Blechs"}}
-SHAPE = {"name": "Einfache Bahnform", "height": 2000, "tee": [500, 1770], "hole": [500, 480], "way": [], "ring": False}
+SHAPE = {"name": "Einfache Bahnform", "height": 2000, "tee": [500, 1770], "hole": [500, 480], "way": [], "ring": False, "spot": [500, 1770, 0, -1, 60], "back": [100, 60, 800, 1100]}
 
-# Mitgelieferte Bahngrafiken: Schlüssel → {name, height, tee, hole, way, ring}. Beton, Miniaturgolf und Filz zeichnet tools/bahnen.py nach der Norm.
+# Mitgelieferte Bahngrafiken: Schlüssel → {name, height, tee, hole, way, ring, spot, back}, siehe background(). Beton, Miniaturgolf und Filz zeichnet tools/bahnen.py nach der Norm.
 ARTS = json.loads((Path(__file__).parent / "bahnen.json").read_text(encoding="utf-8"))
 
 
@@ -44,7 +46,10 @@ def string(v, limit=4000):
     return v.strip()
 
 
-def clean_run(r, height):
+def clean_run(r, height, target=False):
+    zone = [[number(x, 0, 1000), number(y, 0, height)] for x, y in r.get("zone") or []] if target else []
+    if zone and not 3 <= len(zone) <= 300:
+        raise ValueError
     p = [[number(q[0], 0, 1000), number(q[1], 0, height), 2 if q[2] == 2 else 1 if q[2] else 0] for q in r["p"]]
     if not 2 <= len(p) <= 300 or len(r["abl"]) > 20 or len(r["mehr"]) > 30:
         raise ValueError
@@ -53,7 +58,7 @@ def clean_run(r, height):
     return {"name": string(r["name"], 80), "farbe": color if color in COLORS else "", "zeigen": r["zeigen"] is not False, **{k: string(r[k]) for k in TEXTS},
             "abl": [[number(x, -1.5, 1.5), number(y, -1.5, 1.5)] for x, y in r["abl"]],
             "mehr": [m for m in ({"k": string(m["k"], 80), "v": string(m["v"])} for m in r["mehr"]) if m["k"] or m["v"]],
-            "dauer": number(r["dauer"], .5, 60), "p": p}
+            "dauer": number(r["dauer"], .5, 60), "p": p, **({"zone": zone} if target else {})}
 
 
 def own_colors(runs):
@@ -69,14 +74,14 @@ def own_colors(runs):
 BROKEN = (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError, RecursionError)
 
 
-def clean_runs(text, height):
+def clean_runs(text, height, target=False):
     try:
         raw = json.loads(text or "[]")
         if not isinstance(raw, list) or len(raw) > 30:
             raise ValueError
-        return own_colors([clean_run(r, height) for r in raw])
+        return own_colors([clean_run(r, height, target) for r in raw])
     except BROKEN:
-        raise Invalid("Die Läufe konnten nicht gelesen werden. Bitte prüfe sehr lange Texte und versuche es noch einmal.")
+        raise Invalid(f"{'Der Lochplan konnte' if target else 'Die Läufe konnten'} nicht gelesen werden. Bitte prüfe sehr lange Texte und versuche es noch einmal.")
 
 
 def clean_drawing(text, height):
@@ -187,7 +192,7 @@ def lines(runs, width):
     """Sichtbare Läufe fertig zum Zeichnen."""
     shown = [(i, r) for i, r in enumerate(runs) if r["zeigen"]]
     off = offsets(tuple(tuple(tuple(q) for q in r["p"]) for _, r in shown), width)
-    return [{"i": i, "d": run_path(r["p"]), "color": r["farbe"], "x": round(o[0], 1), "y": round(o[1], 1), "start": r["p"][0]} for (i, r), o in zip(shown, off)]
+    return [{"i": i, "d": run_path(r["p"]), "color": r["farbe"], "x": round(o[0], 1), "y": round(o[1], 1), "start": r["p"][0], "zone": stroke_path(r["zone"]) + "Z" if r.get("zone") else ""} for (i, r), o in zip(shown, off)]
 
 
 # --- Hintergrund ---------------------------------------------------------------------------------
@@ -211,15 +216,16 @@ def mirrored(art):
 def mirror(runs, drawing, height):
     """Läufe und Skizze oben und unten vertauscht, passend zur spiegelbildlichen Grafik."""
     flip = lambda p: [[q[0], round(height - q[1], 2), *q[2:]] for q in p]
-    return [{**r, "p": flip(r["p"]), "abl": [[-x, y] for x, y in r["abl"]]} for r in runs], [{**e, "p": flip(e["p"])} for e in drawing]
+    return [{**r, "p": flip(r["p"]), "abl": [[-x, y] for x, y in r["abl"]], **({"zone": flip(r["zone"])} if r.get("zone") else {})} for r in runs], [{**e, "p": flip(e["p"])} for e in drawing]
 
 
 def background(art, image_height):
-    """height, tee, hole, way, ring und file des Hintergrunds: Foto vor Bahngrafik vor einfacher Bahnform. way sind Punkte zwischen Abschlag und Loch."""
+    """Maße und file des Hintergrunds: Foto vor Bahngrafik vor einfacher Bahnform. way sind Punkte zwischen Abschlag und Loch,
+    spot ist die Lage des Abschlagfelds [Mitte x, y, Spielrichtung x, y, Länge einer Einheit] (None: unbekannt), back der hintere Teil der Bahn [x, y, Breite, Höhe]."""
     if image_height:
-        return {"height": image_height, "tee": [500, round(image_height * .9)], "hole": None, "way": [], "ring": False, "file": None}
+        return {"height": image_height, "tee": [500, round(image_height * .9)], "hole": None, "way": [], "ring": False, "file": None, "spot": None, "back": [0, 0, 1000, image_height]}
     a = {"way": [], **ARTS.get(art, SHAPE), "file": f"bahnen/{art}.svg" if art in ARTS else None}
-    return {k: a[k] for k in ("height", "tee", "hole", "way", "ring", "file")}
+    return {k: a[k] for k in ("height", "tee", "hole", "way", "ring", "file", "spot", "back")}
 
 
 def tee_field(system, art, ring=False):
@@ -234,14 +240,27 @@ def spots(abl, field):
     return [(min(max(x, -f["x"]), f["x"]), min(max(y, -f["y"]), f["y"])) for x, y in abl]
 
 
-def first_line(back):
-    """Linie, mit der ein Lauf beginnt: vom Abschlag der Bahn entlang ins Loch."""
-    return [[*back["tee"], 1], *back["way"], [*(back["hole"] or [500, round(back["height"] * .2)]), 1]]
+def starts(back, field, abl):
+    """Hier darf die Linie eines Laufs beginnen: an seinen Ablegepunkten, ohne solche am Abschlag. Genauso rechnet plan-edit.js."""
+    if not abl or not back["spot"]:
+        return [back["tee"]]
+    x, y, dx, dy, k = back["spot"]
+    return [[round(x + k * (v * dx - u * dy), 1), round(y + k * (v * dy + u * dx), 1)] for u, v in spots(abl, field)]
+
+
+def first_line(back, field="kreis", abl=()):
+    """Linie, mit der ein Lauf beginnt: vom Ablegepunkt oder Abschlag der Bahn entlang ins Loch."""
+    return [[*starts(back, field, abl)[0], 1], *back["way"], [*(back["hole"] or [500, round(back["height"] * .2)]), 1]]
 
 
 def stroke(height):
     """Strichbreite: Auf flachen Bildern ist die Bahn größer zu sehen, da genügt ein dünnerer Strich."""
     return 5 if height < 800 else 9
+
+
+def back_stroke(b):
+    """Strichbreite im Lochplan, der nur einen Teil der Bahn zeigt."""
+    return round(stroke(b["height"]) * max(.4, b["back"][2] / 1000), 1)
 
 
 def read_photo(file):
