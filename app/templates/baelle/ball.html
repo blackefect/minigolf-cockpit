@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% block title %}{{ b.name }}{% endblock %}
-{% block top %}{{ ui.crumbs([('Ballverwaltung', url_for('.index'))]) }}{% call ui.head(b.name, [b.maker, b.series]|select|join(' · ')) %}{% if can('baelle', 'bearbeiten') %}{{ ui.link('Ball bearbeiten', url_for('.edit', bid=b.id)) }}{% endif %}{% endcall %}{% endblock %}
+{% block top %}{{ ui.crumbs([('Ballverwaltung', url_for('.index')), (b.maker, url_for('.index', maker=b.maker))] + ([(b.series, url_for('.index', maker=b.maker, series=b.series))] if b.series else [])) }}{% call ui.head(b.name) %}{% if can('baelle', 'bearbeiten') %}{{ ui.link('Ball bearbeiten', url_for('.edit', bid=b.id)) }}{% endif %}{% endcall %}{% endblock %}
 {% block content %}<section class="card"><h2>Angaben</h2><dl class="facts">{% for k, n in NUMBERS.items() if k != 'price' %}<dt>{{ n[0] }}</dt><dd>{{ b[k]|zahl ~ ' ' ~ n[1] if b[k] is not none else '–' }}</dd>{% endfor %}
   <dt>Lackierung</dt><dd>{{ b.finish or '–' }}</dd><dt>Kaufdatum</dt><dd>{{ b.bought.strftime('%d.%m.%Y') if b.bought else '–' }}</dd><dt>Kaufpreis</dt><dd>{{ b.price|zahl ~ ' €' if b.price is not none else '–' }}</dd></dl></section>
 {% if can('baelle', 'loeschen') %}{{ ui.confirm('Ball löschen', 'Der Ball und seine Angaben werden endgültig gelöscht.', url_for('.delete', bid=b.id), 'Endgültig löschen') }}{% endif %}{% endblock %}

@@ -15,6 +15,8 @@ bp = Blueprint("baelle", __name__, url_prefix="/baelle")
 # sind weiter, damit auch alte Bälle hineinpassen, und fangen nur Tippfehler ab
 NUMBERS = {"bounce": ("Sprunghöhe", "cm", 0, 100, 1), "hardness": ("Härte", "Shore", 0, 100, 1), "weight": ("Gewicht", "g", 1, 200, 1),
            "size": ("Größe", "mm", 30, 50, 1), "price": ("Kaufpreis", "€", 0, 99999, 2)}
+RANGES = ("bounce", "hardness", "weight", "size")      # danach lässt sich filtern und sortieren
+NO_SERIES = "-"                                         # steht im Filter für Bälle ohne Serie
 FIELDS = ("maker", "series", "name", *NUMBERS, "finish_id", "bought")
 SELECT = "SELECT b.*, f.name AS finish FROM balls b LEFT JOIN ball_finishes f ON f.id = b.finish_id"
 
@@ -70,16 +72,44 @@ def clean(f):
             "bought": clean_date(f.get("bought")), **{k: clean_number(f.get(k), *rule) for k, rule in NUMBERS.items()}}
 
 
+def known(column):
+    """Bereits benutzte Hersteller oder Serien."""
+    return [r[column] for r in db.rows(f"SELECT {column} FROM balls WHERE {column} <> '' GROUP BY {column} ORDER BY lower({column}), {column}")]
+
+
+def ranges(args):
+    """Grenzen der Von-bis-Filter; was keine Zahl ist, wird gemeldet und übergangen."""
+    out = {}
+    for k in RANGES:
+        for end in ("min", "max"):
+            try:
+                out[f"{k}_{end}"] = clean_number(args.get(f"{k}_{end}"), NUMBERS[k][0], NUMBERS[k][1], 0, 999, 1)
+            except Invalid as e:
+                flash(str(e), "error")
+                out[f"{k}_{end}"] = None
+    return out
+
+
 @bp.get("/")
 @requires("baelle")
 def index():
-    a = {k: request.args.get(k, "").strip() for k in ("q", "maker", "series", "finish")}
+    """Ohne Suche geht es wie im Katalog hinein: Hersteller, dann Serien, dann Bälle. Sobald q in der Adresse steht, kommen gleich die Bälle."""
+    a = {k: request.args.get(k, "").strip() for k in ("q", "maker", "series", "finish", "sort", *(f"{k}_{end}" for k in RANGES for end in ("min", "max")))}
+    page = {"a": a, "total": db.value("SELECT count(*) FROM balls"), "makers": [(x, x) for x in known("maker")], "series": [(x, x) for x in known("series")], "finishes": choices(), "NUMBERS": NUMBERS, "RANGES": RANGES,
+            "browse": "q" not in request.args, "filtered": any(v for k, v in a.items() if k != "q") and "q" in request.args}
+    if page["browse"] and not any(v for k, v in a.items() if k != "maker"):
+        level = "series" if a["maker"] else "maker"
+        groups = db.rows(f"SELECT {level} AS name, count(*) AS n FROM balls WHERE %(m)s = '' OR maker = %(m)s GROUP BY {level} ORDER BY n DESC, lower({level}), {level}", {"m": a["maker"]})
+        if level == "maker" or len(groups) > 1:
+            return render_template("baelle/index.html", groups=groups, level=level, **page)
     like = "%" + a["q"].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    found = db.rows(SELECT + """ WHERE concat_ws(' ', b.maker, b.series, b.name) ILIKE %(like)s AND (%(maker)s = '' OR b.maker = %(maker)s)
-                       AND (%(series)s = '' OR b.series = %(series)s) AND (%(finish)s = '' OR b.finish_id::text = %(finish)s)
-                       ORDER BY lower(b.maker), lower(b.series), lower(b.name), b.id""", {**a, "like": like})
-    options = {k: [(r[k], r[k]) for r in db.rows(f"SELECT {k} FROM balls WHERE {k} <> '' GROUP BY {k} ORDER BY lower({k}), {k}")] for k in ("maker", "series")}
-    return render_template("baelle/index.html", balls=found, a=a, options=options, finishes=choices(), total=db.value("SELECT count(*) FROM balls"))
+    limits = ranges(a)
+    where = "".join(f" AND b.{k} {op} %({k}_{end})s" for k in RANGES for end, op in (("min", ">="), ("max", "<=")) if limits[f"{k}_{end}"] is not None)
+    order = f"b.{a['sort']}, " if a["sort"] in RANGES else ""
+    found = db.rows(SELECT + f""" WHERE concat_ws(' ', b.maker, b.series, b.name) ILIKE %(like)s AND (%(maker)s = '' OR b.maker = %(maker)s)
+                       AND (%(series)s = '' OR b.series = %(only)s) AND (%(finish)s = '' OR b.finish_id::text = %(finish)s){where}
+                       ORDER BY {order}lower(b.maker), lower(b.series), lower(b.name), b.id""", {**a, **limits, "like": like, "only": "" if a["series"] == NO_SERIES else a["series"]})
+    return render_template("baelle/index.html", balls=found, **page)
 
 
 @bp.get("/<int:bid>")
@@ -107,7 +137,7 @@ def edit(bid):
         except Invalid as e:
             flash(str(e), "error")
     values = f if f else {**b, **{k: number(b[k]) for k in NUMBERS}}
-    return render_template("baelle/edit.html", b=b, bid=bid, v=values, finishes=choices(), NUMBERS=NUMBERS, today=datetime.now(BERLIN).date())
+    return render_template("baelle/edit.html", b=b, bid=bid, v=values, finishes=choices(), makers=known("maker"), series=known("series"), NUMBERS=NUMBERS, today=datetime.now(BERLIN).date())
 
 
 @bp.post("/<int:bid>/loeschen")

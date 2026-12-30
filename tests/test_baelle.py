@@ -10,7 +10,7 @@ FULL = {"maker": "3D", "series": "Classic", "name": " Test  <b> ", "bounce": "12
 def test_ball(admin, sql):
     assert "Noch kein Ball" in admin.get(B + "/")
     t = admin.post(B + "/neu", **FULL)
-    for x in ("<h1>Test &lt;b&gt;</h1>", "3D · Classic", "12,5 cm", "68 Shore", "36 g", "38 mm", "Lackiert", "09.03.2025", "14,90 €"):
+    for x in ("<h1>Test &lt;b&gt;</h1>", ">3D</a>", ">Classic</a>", "12,5 cm", "68 Shore", "36 g", "38 mm", "Lackiert", "09.03.2025", "14,90 €"):
         assert x in t, x
     b = sql("SELECT * FROM balls")[0]
     assert (b["name"], b["bounce"], b["price"], b["bought"]) == ("Test <b>", Decimal("12.5"), Decimal("14.90"), date(2025, 3, 9))
@@ -46,24 +46,53 @@ def test_search_and_filter(admin):
         admin.post(B + "/neu", maker=maker, series=series, name=name, finish_id=finish)
 
     def found(query):
-        t = admin.get(f"{B}/?{query}")
+        t = admin.get(f"{B}/?q=&{query}" if "q=" not in query else f"{B}/?{query}")
         return [n for n in ("Beta 100%", "Gamma", "Alpha") if f"<b>{n}</b>" in t]
-    t = admin.get(B + "/")
+    t = admin.get(B + "/?q=")
     assert "3 Bälle" in t and t.index("<b>Beta") < t.index("<b>Gamma") < t.index("<b>Alpha")                  # nach Hersteller, dann Serie
     for query, names in (("q=ALPHA", ["Alpha"]), ("q=3d+turnier", ["Gamma"]), ("q=%25", ["Beta 100%"]), ("q=_", []), ("maker=3D", ["Beta 100%", "Gamma"]), ("series=Classic", ["Beta 100%"]),
                          ("finish=1", ["Alpha"]), ("maker=3D&finish=1", []), ("finish=x", []), ("maker=3D&q=gam", ["Gamma"])):
         assert found(query) == names, query
-    assert "2 von 3 Bällen" in admin.get(B + "/?maker=3D") and "Kein Ball passt" in admin.get(B + "/?q=xyz")
+    assert "2 von 3 Bällen" in admin.get(B + "/?q=&maker=3D") and "Kein Ball passt" in admin.get(B + "/?q=xyz")
+
+
+def test_browse(admin):
+    for maker, series, name in (("Reisinger", "", "Alpha"), ("3D & Co", "Classic", "Beta"), ("3D & Co", "", "Gamma")):
+        admin.post(B + "/neu", maker=maker, series=series, name=name)
+    t = admin.get(B + "/")
+    assert t.index("<b>3D &amp; Co</b>") < t.index("<b>Reisinger</b>") and "2 Bälle" in t and "<b>Beta</b>" not in t          # die meisten zuerst
+    t = admin.get(B + "/?maker=3D+%26+Co")
+    assert "<h1>3D &amp; Co</h1>" in t and "<b>Classic</b>" in t and "<b>Ohne Serie</b>" in t and "<b>Beta</b>" not in t
+    t = admin.get(B + "/?maker=3D+%26+Co&series=-")
+    assert "<h1>Ohne Serie</h1>" in t and "<b>Gamma</b>" in t and "<b>Beta</b>" not in t
+    assert "<b>Alpha</b>" in admin.get(B + "/?maker=Reisinger")                                                # nur eine Gruppe: gleich die Bälle
+    t = admin.get(B + "/neu")
+    assert '<option value="3D &amp; Co">' in t and '<option value="Classic">' in t
+
+
+def test_ranges_and_sort(admin):
+    for name, bounce, size in (("Alpha", "45", "38"), ("Beta", "12,5", "43"), ("Gamma", "", "")):
+        admin.post(B + "/neu", maker="3D", name=name, bounce=bounce, size=size)
+
+    def order(query):
+        t = admin.get(f"{B}/?{query}")
+        return sorted((n for n in ("Alpha", "Beta", "Gamma") if f"<b>{n}</b>" in t), key=lambda n: t.index(f"<b>{n}</b>"))
+    for query, names in (("bounce_min=12,5", ["Alpha", "Beta"]), ("bounce_max=12.5", ["Beta"]), ("bounce_min=13&bounce_max=50&size_max=40", ["Alpha"]), ("bounce_min=90", []),
+                         ("sort=bounce", ["Beta", "Alpha", "Gamma"]), ("sort=size", ["Alpha", "Beta", "Gamma"]), ("q=&sort=id;--", ["Alpha", "Beta", "Gamma"])):
+        assert order(query) == names, query
+    t = admin.get(B + "/?q=&bounce_min=viel")
+    assert 'class="note error"' in t and "<b>Alpha</b>" in t and '<details class="more" open>' in t
 
 
 def test_finishes(admin, sql):
     assert "hinzugefügt" in admin.post(B + "/lackierungen", name=" Rau  lack ") and ">Rau lack</option>" in admin.get(B + "/neu")
     assert "gibt es schon" in admin.post(B + "/lackierungen", name="RAU LACK") and "fehlt" in admin.post(B + "/lackierungen", name=" ")
-    admin.post(B + "/neu", **{**FULL, "finish_id": "3"})
-    assert "noch bei Bällen eingetragen" in admin.post(B + "/lackierungen/3/loeschen")
+    fid = sql("SELECT id FROM ball_finishes WHERE name = 'Rau lack'")[0]["id"]
+    admin.post(B + "/neu", **{**FULL, "finish_id": str(fid)})
+    assert "noch bei Bällen eingetragen" in admin.post(f"{B}/lackierungen/{fid}/loeschen")
     admin.post(B + "/1/loeschen")
-    assert "gelöscht" in admin.post(B + "/lackierungen/3/loeschen")
-    assert [f["name"] for f in sql("SELECT name FROM ball_finishes ORDER BY id")] == ["Lackiert", "Rohling"]
+    assert "gelöscht" in admin.post(f"{B}/lackierungen/{fid}/loeschen")
+    assert [f["name"] for f in sql("SELECT name FROM ball_finishes ORDER BY id")] == ["Lackiert", "Rohling", "Raulack", "Mattlack", "Rauer Rohling", "Extra rauer Raulack", "Speziallack"]
 
 
 def test_rights(admin, make, sql):

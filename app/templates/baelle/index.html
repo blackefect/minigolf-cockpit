@@ -1,10 +1,18 @@
-{% extends 'base.html' %}{% block title %}Ballverwaltung{% endblock %}
-{% block top %}{% call ui.head('Ballverwaltung') %}{% if can('baelle', 'bearbeiten') %}{{ ui.link('Lackierungen', url_for('.finish_list')) }}{% endif %}{% if total and can('baelle', 'anlegen') %}{{ ui.link('Ball anlegen', url_for('.edit'), 'primary') }}{% endif %}{% endcall %}{% endblock %}
-{% block content %}{% if total %}<form class="row" role="search">{{ ui.field('q', 'Suche', a.q, type='search', placeholder='Zum Beispiel 3D') }}
-  {{ ui.select('maker', 'Hersteller', [('', 'Alle')] + options.maker, a.maker) }}{{ ui.select('series', 'Serie', [('', 'Alle')] + options.series, a.series) }}{{ ui.select('finish', 'Lackierung', [('', 'Alle')] + finishes, a.finish) }}
-  <div class="field"><span aria-hidden="true">&nbsp;</span>{{ ui.button('Suchen', '') }}</div></form>
-<p class="muted">{% if a.values()|select|list %}{{ balls|length }} von {{ total }} {{ 'Ball' if total == 1 else 'Bällen' }} · <a href="{{ url_for('.index') }}">Alle zeigen</a>{% else %}{{ total }} {{ 'Ball' if total == 1 else 'Bälle' }}{% endif %}</p>{% endif %}
-<div class="card flush">{% if balls %}<ul class="list">{% for b in balls %}<li><a href="{{ url_for('.ball', bid=b.id) }}"><span><b>{{ b.name }}</b><span class="muted small">{{ [b.maker, b.series]|select|join(' · ') }}</span></span>
+{% extends 'base.html' %}
+{% set title = ('Ohne Serie' if a.series == '-' else a.series) or a.maker or 'Ballverwaltung' if browse else 'Ballverwaltung' %}{% block title %}{{ title }}{% endblock %}
+{% macro amount(n) %}{{ n }} {{ 'Ball' if n == 1 else 'Bälle' }}{% endmacro %}
+{% block top %}{% if browse and a.maker %}{{ ui.crumbs([('Ballverwaltung', url_for('.index'))] + ([(a.maker, url_for('.index', maker=a.maker))] if a.series else [])) }}{% endif %}
+{% call ui.head(title) %}{% if can('baelle', 'bearbeiten') %}{{ ui.link('Lackierungen', url_for('.finish_list')) }}{% endif %}{% if total and can('baelle', 'anlegen') %}{{ ui.link('Ball anlegen', url_for('.edit'), 'primary') }}{% endif %}{% endcall %}{% endblock %}
+{% block content %}{% if total %}
+<form class="stack" role="search"><div class="row">{{ ui.field('q', 'Suche', a.q, type='search', placeholder='Zum Beispiel 3D') }}<div class="field"><span aria-hidden="true">&nbsp;</span>{{ ui.button('Suchen', '') }}</div></div>
+  <details class="more"{{ ' open' if filtered }}><summary>Filtern und sortieren</summary><div class="card"><div class="names">{{ ui.select('maker', 'Hersteller', [('', 'Alle')] + makers, a.maker) }}{{ ui.select('series', 'Serie', [('', 'Alle'), ('-', 'Ohne Serie')] + series, a.series) }}
+    {{ ui.select('finish', 'Lackierung', [('', 'Alle')] + finishes, a.finish) }}{{ ui.select('sort', 'Sortieren nach', [('', 'Hersteller'), ('bounce', 'Sprunghöhe'), ('hardness', 'Härte'), ('weight', 'Gewicht'), ('size', 'Größe')], a.sort) }}</div>
+    <div class="limits">{% for k in RANGES %}{% for end, word in (('min', 'von'), ('max', 'bis')) %}{{ ui.field(k ~ '_' ~ end, NUMBERS[k][0] ~ ' ' ~ word, a[k ~ '_' ~ end], type='search', inputmode='decimal', maxlength=6, autocomplete='off', placeholder=NUMBERS[k][1]) }}{% endfor %}{% endfor %}</div>
+    <div class="row">{{ ui.button('Filter anwenden', '') }}</div></div></details></form>
+<p class="muted">{% if groups %}{{ amount(groups|sum(attribute='n')) }} · <a href="{{ url_for('.index', q='', maker=a.maker or none) }}">Alle Bälle{{ ' von ' ~ a.maker if a.maker }}</a>
+  {% elif browse %}{{ amount(balls|length) }}{% elif a.values()|select|list %}{{ balls|length }} von {{ total }} {{ 'Ball' if total == 1 else 'Bällen' }} · <a href="{{ url_for('.index', q='') }}">Filter zurücksetzen</a>{% else %}{{ amount(total) }} · <a href="{{ url_for('.index') }}">Nach Herstellern</a>{% endif %}</p>{% endif %}
+<div class="card flush">{% if groups %}<ul class="list">{% for x in groups %}<li><a href="{{ url_for('.index', maker=x.name) if level == 'maker' else url_for('.index', maker=a.maker, series=x.name or '-') }}"><b>{{ x.name or 'Ohne Serie' }}</b>{{ ui.badge(amount(x.n)) }}</a></li>{% endfor %}</ul>
+{% elif balls %}<ul class="list">{% for b in balls %}<li><a href="{{ url_for('.ball', bid=b.id) }}"><span><b>{{ b.name }}</b><span class="muted small">{{ [b.maker, b.series]|select|join(' · ') }}</span></span>
   <span class="row">{% for v, unit in ((b.bounce, 'cm'), (b.hardness, 'Shore'), (b.weight, 'g'), (b.size, 'mm')) if v is not none %}<span class="small">{{ v|zahl }} {{ unit }}</span>{% endfor %}{% if b.finish %}{{ ui.badge(b.finish) }}{% endif %}</span></a></li>{% endfor %}</ul>
 {% elif total %}<div class="empty"><p class="muted">Kein Ball passt zu dieser Suche.</p></div>
 {% else %}<div class="empty"><h2>Noch kein Ball</h2><p class="muted">{{ 'Lege den ersten Ball an. Danach kannst du hier suchen und filtern.' if can('baelle', 'anlegen') else 'Sobald jemand einen Ball anlegt, erscheint er hier.' }}</p>{% if can('baelle', 'anlegen') %}{{ ui.link('Ball anlegen', url_for('.edit'), 'primary') }}{% endif %}</div>{% endif %}</div>{% endblock %}
