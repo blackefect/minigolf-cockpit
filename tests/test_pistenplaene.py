@@ -146,6 +146,9 @@ def test_lane_art(admin, sql):
     assert t.count("bahnen/beton/") == 18 and "beton/18.svg" in t
     assert "bahnen/" not in course(admin, name="Eternit", system="miniaturgolf") and "bahnen/" not in course(admin, name="Cobi", system="cobigolf")
     assert "Kastenpass" in admin.get(P + "/3/bahn/1/bearbeiten") and "Beton Bahn 5" not in admin.get(P + "/3/bahn/1/bearbeiten")
+    t = admin.get(P + "/2/bahn/3/bearbeiten")                                                # freie Reihenfolge: je Bahn wählen
+    assert "Salto (Normbahn 2)" in t and "Beton Bahn" not in t
+    assert "miniaturgolf/02m.svg" in admin.post(P + "/2/bahn/3/grafik", art="miniaturgolf/02m")
     # Spiegeln nimmt Linien, Skizze und Ablegepunkte mit, zweimal ergibt den alten Stand
     save(admin, 5, 1, [run(p=[[10, 20, 1], [30, 300, 0], [50, 60, 1]])], drawing='[{"t":"f","c":"s","p":[[1,2],[3,4]]}]')
     assert "Bahn spiegeln" in admin.get(P + "/1/bahn/5/bearbeiten") and "Bahn spiegeln" not in admin.get(P + "/1/bahn/6/bearbeiten")
@@ -160,7 +163,7 @@ def test_lane_art(admin, sql):
     admin.post(P + "/1/bahn/5/grafik", art="beton/04")
     r = sql("SELECT runs, art FROM lanes WHERE course_id = 1 AND nr = 5")[0]
     assert r["art"] == "beton/04" and len(r["runs"][0]["p"]) == 3 and r["runs"][0]["baelle"] == "Ball 1"
-    for bad in ("beton/99", "../x", "beton/01m"):
+    for bad in ("beton/99", "../x", "beton/01m", "miniaturgolf/04m"):
         admin.post(P + "/1/bahn/5/grafik", 400, art=bad)
     # Foto geht vor, danach ist die Grafik wieder da
     assert "beton/06.svg" not in upload(admin, image((400, 400)), 6)
@@ -178,7 +181,8 @@ def test_every_art_works(admin, sql):
     from fpdf import FPDF
     static = Path(plan.__file__).parent.parent / "static"
     assert len([k for k in plan.ARTS if k.startswith("beton/") and k[-1] != "m"]) == 18 == len([k for k in plan.ARTS if k.startswith("cobigolf/")])
-    assert {k for k in plan.ARTS if k[-1] == "m"} == {f"beton/{n:02}m" for n in (4, 5, 9, 11, 12, 13, 14, 16)}
+    assert {k for k in plan.ARTS if k.startswith("miniaturgolf/") and k[-1].isdigit()} == {f"miniaturgolf/{n:02}" for n in range(1, 31)}
+    assert {k for k in plan.ARTS if k[-1] == "m"} == {f"beton/{n:02}m" for n in (4, 5, 9, 11, 12, 13, 14, 16)} | {f"miniaturgolf/{n:02}m" for n in (1, 2, 3, 5, 11, 12, 18, 19, 29)}
     doc = FPDF()
     doc.add_page()
     for key, a in plan.ARTS.items():

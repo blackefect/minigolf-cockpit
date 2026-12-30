@@ -1,6 +1,6 @@
-"""Zeichnet die Grafiken der 18 Betonbahnen: python3 tools/bahnen.py
+"""Zeichnet die Bahngrafiken: python3 tools/bahnen.py. Hier stehen die 18 Betonbahnen, in miniaturgolf.py die 30 Miniaturgolfbahnen.
 Form und Maße nach den Normungsbestimmungen für Beton (DMV S 11, Stand 01/2026), eigene Zeichnung.
-Ergebnis: app/static/bahnen/beton/NN.svg, spiegelbildlich NNm.svg (nur wo die Norm es erlaubt), dazu Maße, Abschlag und Loch in app/pistenplaene/bahnen.json.
+Ergebnis: app/static/bahnen/<System>/NN.svg, spiegelbildlich NNm.svg (nur wo die Norm es erlaubt), dazu Maße, Abschlag und Loch in app/pistenplaene/bahnen.json.
 Einheit hier: Zentimeter, y nach unten, der Abschlag liegt links. Zeichenfläche in der App: 1000 breit."""
 import json
 import math
@@ -48,10 +48,12 @@ def angle(m, p):
 
 
 class Lane:
+    unit, box = 1, None        # Strichstärken im Verhältnis zu Beton; Abschlagfeld statt Abschlagkreis
+
     def __init__(self, floor, tee, hole, circle=None, r=125):
         """floor: Flächen der Bahn, circle: Mitte des Zielkreises (gehört dazu)."""
         self.floor = floor + ([ring(circle, r)] if circle else [])
-        self.tee, self.hole, self.circle, self.items, self.under, self.extra, self.way = tee, hole, circle, [], [], [], []
+        self.tee, self.hole, self.circle, self.items, self.under, self.extra, self.way, self.outside = tee, hole, circle, [], [], [], [], []
 
     def fill(self, p, color, opacity=None, line=None, width=1.5, under=False):
         (self.under if under else self.items).append(("fill", p, color, opacity, line, width))
@@ -65,12 +67,12 @@ class Lane:
         """Grenzlinie."""
         return self.line([a, b], "#B3261E", 4)
 
-    def ramp(self, a, b, c, d):
+    def ramp(self, a, b, c, d, deep=.24):
         """Steigung: von der Kante a-d (unten) zur Kante b-c (oben) immer dunkler."""
         n = 8
         at = lambda p, q, t: (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
         for i in range(n):
-            self.fill([at(a, b, i / n), at(a, b, (i + 1) / n), at(d, c, (i + 1) / n), at(d, c, i / n)], SHADOW, round(.03 + .03 * i, 2))
+            self.fill([at(a, b, i / n), at(a, b, (i + 1) / n), at(d, c, (i + 1) / n), at(d, c, i / n)], SHADOW, round(.03 + (deep - .03) * i / (n - 1), 2))
         return self.line([a, d], "#8C8D86", 1.5)
 
     def pit(self, c, r=9):
@@ -251,9 +253,10 @@ def render(b, flip):
     """(SVG, Höhe, Abschlag, Loch, Weg dazwischen)"""
     f = -1 if flip else 1
     under = [p for i in b.under for p in i[1]]
-    every = [(x, y * f) for x, y in [p for s in b.floor for p in s] + under]
-    x0, x1, y0, y1 = min(p[0] for p in every) - 14, max(p[0] for p in every) + 24, min(p[1] for p in every) - 14, max(p[1] for p in every) + 26
+    every = [(x, y * f) for x, y in [p for s in b.floor for p in s] + under + b.outside]
+    x0, x1, y0, y1 = min(p[0] for p in every) - 14 * b.unit, max(p[0] for p in every) + 24 * b.unit, min(p[1] for p in every) - 14 * b.unit, max(p[1] for p in every) + 26 * b.unit
     k = 1000 / (x1 - x0)
+    u = k * b.unit
     at = lambda p: (round((p[0] - x0) * k, 1), round((p[1] * f - y0) * k, 1))
     n = lambda v: f"{v:g}"
     path = lambda p, close: "M" + "L".join(f"{n(x)} {n(y)}" for x, y in map(at, p)) + ("Z" if close else "")
@@ -265,29 +268,33 @@ def render(b, flip):
     def item(i):
         if i[0] == "fill":
             _, p, color, opacity, line, width = i
-            return f'<path d="{path(p, True)}" fill="{color}"' + (f' fill-opacity="{opacity}"' if opacity else "") + (f' stroke="{line}" stroke-width="{n(round(width * k, 1))}" stroke-linejoin="round"' if line else "") + "/>"
+            return f'<path d="{path(p, True)}" fill="{color}"' + (f' fill-opacity="{opacity}"' if opacity else "") + (f' stroke="{line}" stroke-width="{n(round(width * u, 1))}" stroke-linejoin="round"' if line else "") + "/>"
         _, p, color, width, dash = i
-        return f'<path d="{path(p, False)}" fill="none" stroke="{color}" stroke-width="{n(round(width * k, 1))}" stroke-linejoin="round"' + (f' stroke-dasharray="{n(round(9 * k, 1))} {n(round(6 * k, 1))}"' if dash else "") + "/>"
-    h, w = round((y1 - y0) * k), n(round(18 * k, 1))
-    s = n(round(9 * k, 1)), n(round(11 * k, 1))
+        return f'<path d="{path(p, False)}" fill="none" stroke="{color}" stroke-width="{n(round(width * u, 1))}" stroke-linejoin="round"' + (f' stroke-dasharray="{n(round(9 * u, 1))} {n(round(6 * u, 1))}"' if dash else "") + "/>"
+    h, w = round((y1 - y0) * k), n(round(18 * u, 1))
+    s = n(round(9 * u, 1)), n(round(11 * u, 1))
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 {h}" width="1000" height="{h}">', *map(item, b.under),
            f'<path transform="translate({s[0]} {s[1]})" d="{floor}" fill="{SHADOW}" fill-opacity="0.25"/>',
            f'<path d="{floor}" fill="{WALL}" stroke="{WALL}" stroke-width="{w}" stroke-linejoin="round"/>', f'<path d="{floor}" fill="{FLOOR}"/>', *map(item, b.items)]
     tee, hole = at(b.tee), at(b.hole)
-    dot = lambda c, r, more: f'<circle cx="{n(c[0])}" cy="{n(c[1])}" r="{n(round(r * k, 1))}" {more}/>'
-    out += [dot(tee, 15, f'fill="none" stroke="{DARK}" stroke-width="{n(round(1.5 * k, 1))}"'), dot(tee, 4, f'fill="{DARK}"')]
+    dot = lambda c, r, more: f'<circle cx="{n(c[0])}" cy="{n(c[1])}" r="{n(round(r * u, 1))}" {more}/>'
+    out += [f'<path d="{path(b.box, True)}" fill="{SHADOW}" fill-opacity="0.08" stroke="{WALL}" stroke-width="{n(round(2 * u, 1))}"/>'] if b.box else [dot(tee, 15, f'fill="none" stroke="{DARK}" stroke-width="{n(round(1.5 * u, 1))}"'), dot(tee, 4, f'fill="{DARK}"')]
     if b.circle:
         out.append(dot(hole, 6, f'fill="{DARK}"'))
     return "".join(out + [item(i) for i in b.extra]) + "</svg>\n", h, tee, hole, [[*at(w), w[2]] for w in b.way]
 
 
 if __name__ == "__main__":
+    import miniaturgolf
     file = ROOT / "pistenplaene/bahnen.json"
-    known = {k: v for k, v in json.loads(file.read_text(encoding="utf-8")).items() if not k.startswith("beton/")} if file.exists() else {}
-    for nr, b in lanes().items():
-        for flip in (False, True)[:2 if nr in MIRROR else 1]:
-            key = f"beton/{nr:02}{'m' if flip else ''}"
-            svg, h, tee, hole, way = render(b, flip)
-            (ROOT / f"static/bahnen/{key}.svg").write_text(svg, encoding="utf-8")
-            known[key] = {"name": f"Beton Bahn {nr}" + (", spiegelverkehrt" if flip else ""), "height": h, "tee": tee, "hole": hole, "way": way, "ring": False}
+    known = {k: v for k, v in json.loads(file.read_text(encoding="utf-8")).items() if k.startswith("cobigolf/")}
+    beton = {f"{nr:02}": (f"Beton Bahn {nr}", b) for nr, b in lanes().items()}
+    for system, drawn, mirror in (("beton", beton, MIRROR), ("miniaturgolf", miniaturgolf.lanes(), miniaturgolf.MIRROR)):
+        (ROOT / f"static/bahnen/{system}").mkdir(exist_ok=True)
+        for nr, (name, b) in drawn.items():
+            for flip in (False, True)[:2 if nr.isdigit() and int(nr) in mirror else 1]:
+                key = f"{system}/{nr}{'m' if flip else ''}"
+                svg, h, tee, hole, way = render(b, flip)
+                (ROOT / f"static/bahnen/{key}.svg").write_text(svg, encoding="utf-8")
+                known[key] = {"name": name + (", spiegelverkehrt" if flip else ""), "height": h, "tee": tee, "hole": hole, "way": way, "ring": False}
     file.write_text("{\n" + ",\n".join(f"{json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in sorted(known.items())) + "\n}\n", encoding="utf-8")
