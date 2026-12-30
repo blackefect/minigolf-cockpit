@@ -12,6 +12,6 @@ CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--worker-class", "gthread", "--threa
 
 FROM app AS test
 USER root
-RUN pip install --no-cache-dir --disable-pip-version-check pytest aiosmtpd
+RUN pip install --no-cache-dir --disable-pip-version-check pytest aiosmtpd pypdf
 COPY tests tests
 CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"]

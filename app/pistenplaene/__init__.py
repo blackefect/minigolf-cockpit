@@ -1,0 +1,281 @@
+"""Modul Pistenpläne: Anlagen, ihre Bahnen und zu jeder Bahn der Plan. Geometrie und Prüfung: plan.py, Ausgabe als PDF: pdf.py."""
+import json
+import re
+import unicodedata
+from datetime import datetime
+
+from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
+from psycopg.types.json import Jsonb
+
+from app import BERLIN, db
+from app.access import can, requires
+from app.accounts import Invalid, clean_name
+from app.pistenplaene import pdf, plan
+
+bp = Blueprint("pistenplaene", __name__, url_prefix="/pistenplaene")
+
+SYSTEMS = {"beton": "Beton", "miniaturgolf": "Miniaturgolf (Eternit)", "filz": "Filz", "cobigolf": "Cobigolf", "andere": "Andere"}
+MAX_LANES = 36
+KEEP_VERSIONS = 50              # je Bahn
+MAX_UPLOAD = 20 * 1024 * 1024
+KINDS = {"e": "Linie bearbeiten", "n": "Neu zeichnen", "s": "Skizze"}
+
+for name in ("lines", "stroke", "stroke_path", "course_map"):
+    bp.add_app_template_global(getattr(plan, name), "plan_" + name)
+bp.add_app_template_global(plan.COLORS, "RUN_COLORS")
+bp.add_app_template_global(plan.VOGELHEIM["kartenquelle"], "MAP_SOURCE")
+
+
+# --- Laden und Speichern ----------------------------------------------------------------------
+
+def load_course(cid):
+    return db.row("SELECT c.*, i.height AS map_height FROM courses c LEFT JOIN plan_images i ON i.id = c.map_id WHERE c.id = %s", (cid,)) or abort(404)
+
+
+def load_lanes(c, nr=None):
+    """Bahnen samt Hintergrund (height, tee, hole, ring, file, side)."""
+    found = db.rows("""SELECT l.*, i.height AS image_height, u.name AS changed_name FROM lanes l LEFT JOIN plan_images i ON i.id = l.image_id
+                       LEFT JOIN users u ON u.id = l.changed_by WHERE l.course_id = %s AND (%s::int IS NULL OR l.nr = %s) ORDER BY l.nr""", (c["id"], nr, nr))
+    return [{**b, **plan.background(c["template"], b["nr"], b["image_height"])} for b in found]
+
+
+def load_lane(c, nr):
+    found = load_lanes(c, nr) if nr <= MAX_LANES else None
+    return found[0] if found else abort(404)
+
+
+def save_lane(cid, nr, notes, drawing, runs, image_id, remark="", version=None):
+    """Neuer Stand einer Bahn, zugleich eine Fassung. Mit version nur, wenn niemand schneller war; sonst False."""
+    done = db.run("""UPDATE lanes SET notes = %s, drawing = %s, runs = %s, image_id = %s, version = version + 1, changed = now(), changed_by = %s
+                     WHERE course_id = %s AND nr = %s AND (%s::text IS NULL OR version::text = %s)""",
+                  (notes, Jsonb(drawing), Jsonb(runs), image_id, g.user["id"], cid, nr, version, version)).rowcount
+    if not done:
+        return False
+    db.run("INSERT INTO lane_versions (course_id, nr, author, remark, notes, drawing, runs, image_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+           (cid, nr, g.user["name"], remark, notes, Jsonb(drawing), Jsonb(runs), image_id))
+    db.run("""DELETE FROM lane_versions WHERE course_id = %s AND nr = %s
+              AND id NOT IN (SELECT id FROM lane_versions WHERE course_id = %s AND nr = %s ORDER BY id DESC LIMIT %s)""", (cid, nr, cid, nr, KEEP_VERSIONS))
+    drop_unused_images()
+    return True
+
+
+def add_image(file):
+    photo, thumb, height = plan.read_photo(file)
+    return db.value("INSERT INTO plan_images (photo, thumb, height) VALUES (%s, %s, %s) RETURNING id", (photo, thumb, height)), height
+
+
+def drop_unused_images():
+    db.run("""DELETE FROM plan_images i WHERE NOT EXISTS (SELECT 1 FROM lanes WHERE image_id = i.id)
+              AND NOT EXISTS (SELECT 1 FROM lane_versions WHERE image_id = i.id) AND NOT EXISTS (SELECT 1 FROM courses WHERE map_id = i.id)""")
+
+
+@bp.get("/bild/<int:iid>")
+@requires("pistenplaene")
+def image(iid):
+    data = db.value(f"SELECT {'thumb' if request.args.get('klein') else 'photo'} FROM plan_images WHERE id = %s", (iid,)) or abort(404)
+    return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+# --- Anlagen ---------------------------------------------------------------------------------------
+
+@bp.get("/")
+@requires("pistenplaene")
+def index():
+    found = db.rows("""SELECT c.*, count(l.nr) AS lanes, count(l.nr) FILTER (WHERE l.image_id IS NOT NULL OR l.runs <> '[]' OR l.drawing <> '[]' OR l.notes <> '') AS filled
+                       FROM courses c LEFT JOIN lanes l ON l.course_id = c.id GROUP BY c.id ORDER BY lower(c.name), c.id""")
+    return render_template("pistenplaene/index.html", courses=found, SYSTEMS=SYSTEMS)
+
+
+@bp.get("/<int:cid>")
+@requires("pistenplaene")
+def course(cid):
+    c = load_course(cid)
+    lanes = load_lanes(c)
+    return render_template("pistenplaene/course.html", c=c, SYSTEMS=SYSTEMS, lanes=lanes, map=plan.course_map(c, lanes))
+
+
+@bp.get("/<int:cid>/pdf")
+@requires("pistenplaene")
+def course_pdf(cid):
+    c = load_course(cid)
+    lanes = load_lanes(c)
+    data = pdf.build(c, SYSTEMS[c["system"]], lanes, lambda i: db.value("SELECT photo FROM plan_images WHERE id = %s", (i,)), datetime.now(BERLIN))
+    name = unicodedata.normalize("NFKD", c["name"].replace("ß", "ss")).encode("ascii", "ignore").decode()
+    name = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-") or "Anlage"
+    return Response(data, mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="Pistenplan-{name}.pdf"'})
+
+
+@bp.route("/neu", methods=["GET", "POST"], defaults={"cid": None})
+@bp.route("/<int:cid>/bearbeiten", methods=["GET", "POST"])
+@requires("pistenplaene")
+def course_edit(cid):
+    if not can("pistenplaene", "bearbeiten" if cid else "anlegen"):
+        abort(403)
+    c = load_course(cid) if cid else {"name": "", "place": "", "system": "beton", "notes": "", "source": ""}
+    lanes = db.rows("SELECT nr, name FROM lanes WHERE course_id = %s ORDER BY nr", (cid,))
+    f = request.form
+    if request.method == "POST":
+        try:
+            name, place, system, count = clean_name(f.get("name")), " ".join(f.get("place", "").split())[:80], f.get("system"), f.get("count", "").strip()
+            notes, source = (f.get(k, "").replace("\r\n", "\n").strip()[:4000] for k in ("notes", "source"))
+            if system not in SYSTEMS:
+                raise Invalid("Bitte wähle die Art der Anlage.")
+            if not (count.isdecimal() and len(count) < 3 and 1 <= int(count) <= MAX_LANES):
+                raise Invalid(f"Eine Anlage hat 1 bis {MAX_LANES} Bahnen.")
+            count = int(count)
+            if cid:
+                full = db.value("""SELECT max(nr) FROM lanes WHERE course_id = %s AND nr > %s
+                                   AND (image_id IS NOT NULL OR runs <> '[]' OR drawing <> '[]' OR notes <> '')""", (cid, count))
+                if full:
+                    raise Invalid(f"Bahn {full} hat schon einen Plan und würde wegfallen. Leere sie zuerst.")
+                db.run("UPDATE courses SET name = %s, place = %s, system = %s, notes = %s, source = %s WHERE id = %s", (name, place, system, notes, source, cid))
+                db.run("DELETE FROM lanes WHERE course_id = %s AND nr > %s", (cid, count))
+                drop_unused_images()
+            else:
+                cid = db.value("INSERT INTO courses (name, place, system) VALUES (%s, %s, %s) RETURNING id", (name, place, system))
+            db.run("INSERT INTO lanes (course_id, nr) SELECT %s, generate_series(1, %s) ON CONFLICT DO NOTHING", (cid, count))
+            for nr in range(1, count + 1):
+                if f"lane_{nr}" in f:
+                    db.run("UPDATE lanes SET name = %s WHERE course_id = %s AND nr = %s", (" ".join(f[f"lane_{nr}"].split())[:60], cid, nr))
+            flash(f"Anlage „{name}“ gespeichert.", "ok")
+            return redirect(url_for(".course", cid=cid))
+        except Invalid as e:
+            flash(str(e), "error")
+    return render_template("pistenplaene/course_edit.html", c=c, cid=cid, f=f, lanes=lanes, SYSTEMS=SYSTEMS, MAX_LANES=MAX_LANES)
+
+
+@bp.post("/vogelheim")
+@requires("pistenplaene", "anlegen")
+def vogelheim():
+    """Mitgelieferte Anlage anlegen, auf Wunsch mit dem Stand aus dem alten Pistenplan."""
+    request.max_content_length = MAX_UPLOAD
+    try:
+        file = request.files.get("file")
+        lanes, (title, notes) = plan.from_original(plan.read_original(file))
+        cid = db.value("""INSERT INTO courses (name, place, system, template, notes, source) VALUES (%s, 'Essen', 'cobigolf', 'vogelheim', %s, %s) RETURNING id""",
+                       (title, notes, plan.VOGELHEIM["quelle"]))
+        for nr, name, text, runs in lanes:
+            db.run("INSERT INTO lanes (course_id, nr, name) VALUES (%s, %s, %s)", (cid, nr, name))
+            save_lane(cid, nr, text, [], runs, None, "übernommen aus Datei" if file and file.filename else "mitgelieferter Stand")
+        flash(f"Anlage „{title}“ übernommen.", "ok")
+        return redirect(url_for(".course", cid=cid))
+    except Invalid as e:
+        flash(str(e), "error")
+        return redirect(url_for(".course_edit"))
+
+
+@bp.post("/<int:cid>/loeschen")
+@requires("pistenplaene", "loeschen")
+def course_delete(cid):
+    r = db.row("DELETE FROM courses WHERE id = %s RETURNING name", (cid,)) or abort(404)
+    drop_unused_images()
+    flash(f"Anlage „{r['name']}“ gelöscht.", "ok")
+    return redirect(url_for(".index"))
+
+
+# --- Eigener Lageplan: ein Bild, auf dem die Bahnnummern liegen ------------------------------------------
+
+@bp.route("/<int:cid>/lageplan", methods=["GET", "POST"])
+@requires("pistenplaene", "bearbeiten")
+def course_map(cid):
+    c = load_course(cid)
+    if request.method == "POST":
+        try:
+            places = json.loads(request.form.get("places") or "{}")
+            places = {int(nr): (round(plan.number(x, 0, 1000)), round(plan.number(y, 0, c["map_height"] or 0))) for nr, (x, y) in places.items()}
+        except plan.BROKEN:
+            abort(400)
+        db.run("UPDATE lanes SET map_x = NULL, map_y = NULL WHERE course_id = %s", (cid,))
+        for nr, (x, y) in list(places.items())[:MAX_LANES]:
+            if 0 < nr <= MAX_LANES:
+                db.run("UPDATE lanes SET map_x = %s, map_y = %s WHERE course_id = %s AND nr = %s", (x, y, cid, nr))
+        flash("Lageplan gespeichert.", "ok")
+        return redirect(url_for(".course", cid=cid))
+    lanes = load_lanes(c)
+    return render_template("pistenplaene/map.html", c=c, lanes=lanes, map=plan.course_map(c, lanes),
+                           places={b["nr"]: [b["map_x"], b["map_y"]] for b in lanes if b["map_x"] is not None})
+
+
+@bp.post("/<int:cid>/lageplan/bild")
+@requires("pistenplaene", "bearbeiten")
+def map_image(cid):
+    """Bild hochladen oder (mit remove) entfernen. Die Nummern passen nur zum alten Bild und werden neu gesetzt."""
+    load_course(cid)
+    request.max_content_length = MAX_UPLOAD
+    try:
+        iid = None if request.form.get("remove") else add_image(request.files.get("photo"))[0]
+        db.run("UPDATE courses SET map_id = %s WHERE id = %s", (iid, cid))
+        db.run("UPDATE lanes SET map_x = NULL, map_y = NULL WHERE course_id = %s", (cid,))
+        drop_unused_images()
+        flash("Lageplan gespeichert. Tippe jetzt der Reihe nach auf die Bahnen." if iid else "Lageplan entfernt.", "ok")
+    except Invalid as e:
+        flash(str(e), "error")
+    return redirect(url_for(".course_map", cid=cid))
+
+
+# --- Bahnen ---------------------------------------------------------------------------------------------
+
+@bp.get("/<int:cid>/bahn/<int:nr>")
+@requires("pistenplaene")
+def lane(cid, nr):
+    c = load_course(cid)
+    return render_template("pistenplaene/lane.html", c=c, b=load_lane(c, nr), last=db.value("SELECT max(nr) FROM lanes WHERE course_id = %s", (cid,)))
+
+
+@bp.route("/<int:cid>/bahn/<int:nr>/bearbeiten", methods=["GET", "POST"])
+@requires("pistenplaene", "bearbeiten")
+def lane_edit(cid, nr):
+    c = load_course(cid)
+    b = load_lane(c, nr)
+    f = request.form
+    if request.method == "POST":
+        try:
+            b["notes"] = f.get("notes", "").replace("\r\n", "\n").strip()
+            if len(b["notes"]) > 4000:
+                raise Invalid("Die Hinweise sind zu lang (höchstens 4000 Zeichen).")
+            b["drawing"] = plan.clean_drawing(f.get("drawing"), b["height"])
+            b["runs"] = plan.clean_runs(f.get("runs"), b["height"])
+            if not save_lane(cid, nr, b["notes"], b["drawing"], b["runs"], b["image_id"], version=f.get("version", "")):
+                raise Invalid("Jemand anderes hat diese Bahn inzwischen geändert. Wenn du noch einmal speicherst, gilt dein Stand.")     # der eigene bleibt im Formular
+            flash(f"Bahn {nr} gespeichert.", "ok")
+            return redirect(url_for(".lane", cid=cid, nr=nr))
+        except Invalid as e:
+            flash(str(e), "error")
+    return render_template("pistenplaene/lane_edit.html", c=c, b=b, KINDS=KINDS)
+
+
+@bp.post("/<int:cid>/bahn/<int:nr>/foto")
+@requires("pistenplaene", "bearbeiten")
+def photo(cid, nr):
+    """Neuer Hintergrund (oder mit remove der ursprüngliche). Texte der Läufe bleiben, Linien und Skizze passen nur zum alten."""
+    c = load_course(cid)
+    b = load_lane(c, nr)
+    request.max_content_length = MAX_UPLOAD
+    try:
+        iid, height = (None, None) if request.form.get("remove") else add_image(request.files.get("photo"))
+        new = plan.background(c["template"], nr, height)
+        end = new["hole"] or [500, round(new["height"] * .2)]
+        runs = [{**r, "p": [[*new["tee"], 1], [*end, 1]]} for r in b["runs"]]
+        save_lane(cid, nr, b["notes"], [], runs, iid, "neues Foto" if iid else "Foto entfernt")
+        flash("Foto gespeichert. Jetzt kannst du darauf zeichnen." if iid else "Foto entfernt.", "ok")
+    except Invalid as e:
+        flash(str(e), "error")
+    return redirect(url_for(".lane_edit", cid=cid, nr=nr))
+
+
+@bp.get("/<int:cid>/bahn/<int:nr>/fassungen")
+@requires("pistenplaene", "bearbeiten")
+def versions(cid, nr):
+    c = load_course(cid)
+    b = load_lane(c, nr)
+    found = db.rows("SELECT v.*, i.height AS image_height FROM lane_versions v LEFT JOIN plan_images i ON i.id = v.image_id WHERE v.course_id = %s AND v.nr = %s ORDER BY v.id DESC", (cid, nr))
+    return render_template("pistenplaene/versions.html", c=c, b=b, versions=[{**v, **plan.background(c["template"], nr, v["image_height"])} for v in found])
+
+
+@bp.post("/<int:cid>/bahn/<int:nr>/fassungen/<int:vid>")
+@requires("pistenplaene", "bearbeiten")
+def restore(cid, nr, vid):
+    v = db.row("SELECT * FROM lane_versions WHERE course_id = %s AND nr = %s AND id = %s", (cid, nr, vid)) or abort(404)
+    save_lane(cid, nr, v["notes"], v["drawing"], v["runs"], v["image_id"], f"zurückgeholt vom {v['at'].astimezone(BERLIN):%d.%m.%Y, %H:%M} Uhr")
+    flash("Fassung zurückgeholt.", "ok")
+    return redirect(url_for(".lane", cid=cid, nr=nr))

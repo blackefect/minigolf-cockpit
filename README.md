@@ -34,12 +34,19 @@ Wer in der Benutzerverwaltung bearbeiten darf, kann fremde Passwörter neu setze
 
 ## Pistenpläne
 
-Eine Anlage hat 1 bis 36 Bahnen, und jede Bahn hat genau einen Plan, den alle gemeinsam nutzen: ein Foto oder die einfache Bahnform, darauf Spiellinien, Freihandstriche und Punkte, dazu Hinweise als Text. Fotos werden verkleinert, von Metadaten befreit und in der Datenbank gespeichert.
+Eine Anlage hat 1 bis 36 Bahnen, und jede Bahn hat genau einen Plan, den alle gemeinsam nutzen. Hintergrund ist ein Foto oder die einfache Bahnform. Darauf liegen beliebig viele **Läufe** (Linie, Farbe, Beschreibung, Ablegen, Richtung, Bälle, eigene Angaben), eine Skizze für Hindernisse und Hinweise.
+
+- **Fassungen**: Jedes Speichern bleibt erhalten (die letzten 50 je Bahn) und lässt sich zurückholen.
+- **Lageplan**: eigenes Bild, auf dem die Bahnnummern liegen.
+- **PDF**: der ganze Plan zum Drucken, erzeugt auf dem Server.
+- **Vogelheim**: Lageplan, Bahnbilder und Läufe von Cobigolf Essen-Vogelheim sind dabei („Anlage anlegen“). Dort lässt sich auch die gespeicherte HTML-Datei von [cobigolf-pistenplan](https://github.com/blackefect/cobigolf-pistenplan) einlesen. Der Quellenhinweis zu den Kartendaten steht fest auf Seite und PDF und muss dort bleiben.
+
+Aufbau: `plan.py` prüft und rechnet, `pdf.py` zeichnet das PDF, `static/plan-*.js` die Bedienung im Browser. Die Kurven rechnen Python und JavaScript getrennt; ein Browsertest vergleicht beide. Fotos werden verkleinert, von Metadaten befreit und in der Datenbank gespeichert. Die Schrift Nunito steht unter der SIL Open Font License (`app/pistenplaene/fonts/`).
 
 ## Neues Modul
 
 1. In `app/access.py` in `MODULES` eintragen.
-2. Datei nach dem Muster von `app/pistenplaene.py` anlegen, jede Seite mit `@requires("modul", "aktion")` schützen und in `app/__init__.py` registrieren.
+2. Datei nach dem Muster von `app/pistenplaene/__init__.py` anlegen, jede Seite mit `@requires("modul", "aktion")` schützen und in `app/__init__.py` registrieren.
 3. Tabellen in eine neue Datei `app/migrations/NNN_name.sql`. Vorhandene Dateien nie ändern.
 4. Seiten aus den Bausteinen bauen: `docs/DESIGN.md`.
 

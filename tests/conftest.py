@@ -48,7 +48,7 @@ def app():
 def sql(app):
     def run(q, *args):
         with app.extensions["pool"].connection() as c:
-            cur = c.execute(q, args)
+            cur = c.execute(q, args or None)
             return cur.fetchall() if cur.description else None
     return run
 

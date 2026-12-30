@@ -1,15 +1,33 @@
-{% extends 'base.html' %}{% from 'pistenplaene/_plan.html' import plan %}{% block title %}Bahn {{ b.nr }} bearbeiten · {{ c.name }}{% endblock %}
-{% block top %}{{ ui.crumbs([('Pistenpläne', url_for('.index')), (c.name, url_for('.course', cid=c.id)), ('Bahn %d'|format(b.nr), url_for('.lane', cid=c.id, nr=b.nr))]) }}{{ ui.head('Bahn %d bearbeiten'|format(b.nr), b.name) }}{% endblock %}
-{% block content %}<div class="cols"><section class="card plan-edit"><div class="tools" hidden>
-  {{ ui.choice('tool', 'Werkzeug', KINDS.items(), 'l') }}{{ ui.choice('color', 'Farbe', COLORS.items(), 'r', dots=true) }}
-  <div class="row">{{ ui.button('Rückgängig', '', type='button', **{'data-do': 'undo'}) }}{{ ui.button('Zeichnung leeren', '', type='button', **{'data-do': 'clear'}) }}</div></div>
-  {{ plan(b, label='Zeichenfläche für Bahn %d'|format(b.nr)) }}
-  <p class="muted small">Zieh mit Finger oder Maus. Setzt du am Ende einer Spiellinie neu an, geht sie dort weiter, zum Beispiel an der Bande.</p><noscript><p class="note warn">Zum Zeichnen muss JavaScript eingeschaltet sein.</p></noscript></section>
-<div class="stack"><section class="card"><form method="post" class="form" id="plan-form" autocomplete="off">
-  <input type="hidden" name="version" value="{{ b.version }}"><input type="hidden" name="drawing" value="{{ b.drawing|tojson|forceescape }}">
-  {{ ui.field('notes', 'Hinweise', b.notes, rows=6, maxlength=4000, placeholder='Ball, Abschlagpunkt, Tempo') }}
-  <div class="row">{{ ui.button('Plan speichern') }}{{ ui.link('Abbrechen', url_for('.lane', cid=c.id, nr=b.nr)) }}</div></form></section>
-<section class="card"><h2>Foto als Hintergrund</h2>{% if b.drawing %}<p class="note warn">Ein neues Foto löscht die bisherige Zeichnung, weil sie nicht mehr dazu passt.</p>{% endif %}
-  <form method="post" enctype="multipart/form-data" class="form" action="{{ url_for('.photo_upload', cid=c.id, nr=b.nr) }}">{{ ui.field('photo', 'Foto', type='file', required=true, accept='image/jpeg,image/png,image/webp', hint='JPEG, PNG oder WebP, höchstens 20 MB') }}<div>{{ ui.button('Foto ersetzen' if b.has_photo else 'Foto hochladen', '') }}</div></form>
-  {% if b.has_photo %}{{ ui.confirm('Foto entfernen', 'Danach erscheint wieder die einfache Bahnform. Die Zeichnung wird dabei gelöscht.', url_for('.photo_remove', cid=c.id, nr=b.nr), 'Foto entfernen') }}{% endif %}</section></div></div>
-<script src="{{ url_for('static', filename='plan.js') }}" type="module"></script>{% endblock %}
+{% extends 'base.html' %}{% from 'pistenplaene/_plan.html' import plan, spots with context %}{% block title %}Bahn {{ b.nr }} bearbeiten · {{ c.name }}{% endblock %}
+{% macro act(label, do) %}{{ ui.button(label, '', type='button', **dict({'data-do': do}, **kwargs)) }}{% endmacro %}
+{% block top %}{{ ui.crumbs([('Pistenpläne', url_for('.index')), (c.name, url_for('.course', cid=c.id)), ('Bahn %d'|format(b.nr), url_for('.lane', cid=c.id, nr=b.nr))]) }}{% call ui.head('Bahn %d bearbeiten'|format(b.nr), b.name) %}{{ ui.link('Fassungen', url_for('.versions', cid=c.id, nr=b.nr)) }}{% endcall %}{% endblock %}
+{% block content %}<div class="note warn draft" hidden><p><span></span></p><div class="row">{{ act('Entwurf laden', 'load') }}{{ act('Entwurf verwerfen', 'discard') }}</div></div>
+<noscript><p class="note warn">Zum Bearbeiten der Läufe muss JavaScript eingeschaltet sein. Hinweise und Foto gehen auch ohne.</p></noscript>
+<form method="post" class="stack" id="plan-form" autocomplete="off"{% if request.method == 'POST' %} data-dirty{% endif %}>
+<input type="hidden" name="version" value="{{ b.version }}"><input type="hidden" name="drawing" value="{{ b.drawing|tojson|forceescape }}"><input type="hidden" name="runs" value="{{ b.runs|tojson|forceescape }}">
+<div class="{{ 'cols' if b.height > 800 else 'stack' }}"><section class="card stage edit">
+  <div class="tools needs-js" hidden>{{ ui.choice('mode', 'Werkzeug', KINDS.items(), 'e') }}</div>
+  {{ plan(b, label='Zeichenfläche für Bahn %d'|format(b.nr), edit=true) }}
+  <div class="tools needs-js" hidden><p class="help muted small"></p>
+    <div class="row points">{{ act('‹', 'prev', **{'aria-label': 'Voriger Punkt'}) }}<span class="where"></span>{{ act('›', 'next', **{'aria-label': 'Nächster Punkt'}) }}{{ ui.choice('corner', 'Art des Punkts', [('0', 'Bogen'), ('1', 'Bande')], '') }}{{ act('Punkt löschen', 'remove') }}</div>
+    <div class="row sketching">{{ act('Skizze leeren', 'empty') }}</div>
+    <div class="row">{{ act('Rückgängig', 'undo') }}{{ act('Wiederholen', 'redo') }}{{ act('−', 'out', **{'aria-label': 'Verkleinern'}) }}{{ act('+', 'in', **{'aria-label': 'Vergrößern'}) }}{{ act('Ganze Bahn', 'whole') }}</div></div></section>
+<div class="stack"><section class="card needs-js" hidden><h2>Läufe</h2><fieldset class="choice" id="run-list"><legend class="hide">Lauf auswählen</legend></fieldset><div>{{ act('Neuer Lauf', 'add') }}</div>
+  <div class="panel form" hidden>
+    {{ ui.field('r_name', 'Name des Laufs', required=none, maxlength=80, placeholder='Zum Beispiel Vorlauf') }}
+    {{ ui.choice('r_farbe', 'Farbe', RUN_COLORS.items(), '', dots=true) }}
+    {{ ui.field('r_text', 'Beschreibung', required=none, rows=3, maxlength=4000) }}
+    {{ ui.field('r_baelle', 'Bälle', required=none, rows=2, maxlength=4000) }}
+    <div class="place-edit">{{ ui.field('r_ablegen', 'Ablegen', required=none, maxlength=4000, hint='Tippe in den Kreis, um Ablegepunkte zu setzen oder zu entfernen. Oben ist in Spielrichtung.') }}{{ spots([], b.ring, edit=true) }}</div>
+    {{ ui.field('r_richtung', 'Richtung', required=none, maxlength=4000) }}
+    {{ ui.field('r_mehr', 'Eigene Angaben', required=none, rows=2, maxlength=4000, hint='Je Zeile eine, zum Beispiel „Schläger: hart“') }}
+    {{ ui.field('r_quelle', 'Quelle', required=none, maxlength=4000) }}
+    {{ ui.field('r_dauer', 'Dauer in Sekunden', type='number', required=none, min='0.5', max=60, step='0.1', hint='So lange rollt der Ball') }}
+    {{ ui.check('r_zeigen', 'In den Zeichnungen zeigen', true, hint='Ausgeblendete Läufe stehen weiter bei den Angaben und klein im PDF.') }}
+    <div class="row">{{ act('Ball rollen', 'roll') }}{{ act('Lauf löschen', 'drop') }}</div></div></section>
+  <section class="card">{{ ui.field('notes', 'Hinweise zur Bahn', b.notes, rows=4, maxlength=4000) }}</section></div></div>
+<div class="savebar">{{ ui.button('Plan speichern') }}{{ ui.link('Abbrechen', url_for('.lane', cid=c.id, nr=b.nr)) }}<span class="state muted small" role="status"></span></div></form>
+<section class="card"><h2>Foto als Hintergrund</h2>{% if b.runs or b.drawing %}<p class="note warn">Mit einem neuen Foto beginnen die Linien von vorn, weil sie nicht mehr dazu passen. Texte und Bälle bleiben. Über „Fassungen“ kommst du zurück.</p>{% endif %}
+  <form method="post" enctype="multipart/form-data" class="form" action="{{ url_for('.photo', cid=c.id, nr=b.nr) }}">{{ ui.field('photo', 'Foto', type='file', required=true, accept='image/jpeg,image/png,image/webp', hint='JPEG, PNG oder WebP, höchstens 20 MB') }}<div>{{ ui.button('Foto ersetzen' if b.image_id else 'Foto hochladen', '') }}</div></form>
+  {% if b.image_id %}<form method="post" action="{{ url_for('.photo', cid=c.id, nr=b.nr) }}">{{ ui.button('Foto entfernen', '', name='remove', value='1') }}</form>{% endif %}</section>
+<script src="{{ url_for('static', filename='plan-edit.js') }}" type="module"></script>{% endblock %}
