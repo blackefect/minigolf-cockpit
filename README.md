@@ -67,4 +67,14 @@ Alle Bälle im Besitz, ein gemeinsamer Bestand für alle mit Zugriff. Der Einsti
     docker compose -f compose.test.yaml up --build --abort-on-container-exit --exit-code-from test
     docker compose -f compose.test.yaml down -v
 
-`tests/browser.py` prüft im echten Browser gegen eine frische, noch nicht eingerichtete Umgebung (Variablen `URL`, `CODE`, `ENG=chromium|webkit`).
+`tests/browser.py` prüft im echten Browser gegen eine frische, noch nicht eingerichtete Umgebung, für `chromium` und `webkit` je einmal. Bildschirmfotos aller Seiten landen in `out/`; am Ende steht `chromium OK`.
+
+    . ./.env; ENG=chromium; export APP_PORT=127.0.0.1:18091; mkdir -p out; chmod 777 out
+    docker compose -p cockpit-e2e-$ENG up -d --build --wait
+    docker run --rm -u 0 -v $PWD/out:/o cockpit-e2e-$ENG-app python -c "from PIL import Image; Image.new('RGB', (1500, 2000), 'green').save('/o/photo.jpg')"
+    docker run --rm --network host -v $PWD/tests/browser.py:/e2e.py:ro -v $PWD/out/photo.jpg:/photo.jpg:ro -v $PWD/out:/out \
+      -e URL=http://127.0.0.1:18091 -e CODE=$SETUP_CODE -e ENG=$ENG mcr.microsoft.com/playwright/python:v1.55.0-noble \
+      sh -c 'pip install -q playwright==1.55.0; python /e2e.py'
+    docker compose -p cockpit-e2e-$ENG down -v --rmi local
+
+Für beide Browser gleichzeitig je einen eigenen Port nehmen.
