@@ -120,7 +120,7 @@ fieldset { border: 0; min-width: 0; display: grid; gap: var(--s1); } legend { fo
 .sign rect { fill: var(--bar); stroke: #fff; stroke-width: 4; } .sign text { fill: #fff; font-size: 38px; font-weight: 700; text-anchor: middle; } .sign.now rect { fill: #8a5a00; } .sign:hover rect, .sign:focus-visible rect { stroke: var(--flag); }
 #map-form .map { cursor: crosshair; }
 main:has([name=hide]:checked) .run { display: none; }
-.tiles { list-style: none; display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } .tiles .card { height: 100%; padding: var(--s3); gap: var(--s3); color: inherit; text-decoration: none; } .tiles .card:hover { border-color: var(--primary); } .tiles .card > span > * { display: block; } .tiles .plan { width: 100%; height: 170px; } .tiles.wide { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); } .tiles.wide .plan { height: 130px; }
+.tiles { list-style: none; display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } .tiles .card { height: 100%; padding: var(--s3); gap: var(--s3); color: inherit; text-decoration: none; } .tiles a.card:hover { border-color: var(--primary); } .tiles .card > span > * { display: block; } .tiles .plan { width: 100%; height: 170px; } .tiles.wide { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); } .tiles.wide .plan { height: 130px; }
 .names { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); } .lines { white-space: pre-line; }
 
 @media (max-width: 760px) {

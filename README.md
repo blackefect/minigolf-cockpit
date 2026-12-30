@@ -36,7 +36,7 @@ Wer in der Benutzerverwaltung bearbeiten darf, kann fremde Passwörter neu setze
 
 Eine Anlage hat 1 bis 36 Bahnen, und jede Bahn hat genau einen Plan, den alle gemeinsam nutzen. Auf der Grafik der Bahn liegen beliebig viele **Läufe** (Linie, Farbe, Beschreibung, Bälle, Richtung, Ablegen, eigene Angaben), dazu Hinweise.
 
-- **Grafik**: Bei Beton bekommt jede Bahn von 1 bis 18 gleich ihre Normbahn. Wo die Norm es erlaubt, lässt sie sich spiegeln. Bei Miniaturgolf (alle 30 Normbahnen) und Cobigolf wählt man die Grafik je Bahn aus, weil die Reihenfolge frei ist. Für Filz gibt es bisher nur die einfache Bahnform. Ein eigenes Foto geht immer.
+- **Grafik**: Bei Beton bekommt jede Bahn von 1 bis 18 gleich ihre Normbahn. Wo die Norm es erlaubt, lässt sie sich spiegeln. Bei Miniaturgolf (alle 30 Normbahnen) und Cobigolf wählt man die Grafiken nach dem Anlegen auf einer Seite für alle Bahnen aus, weil die Reihenfolge frei ist. Für Filz gibt es bisher nur die einfache Bahnform. Ein eigenes Foto geht immer.
 - **Fassungen**: Jedes Speichern bleibt erhalten (die letzten 50 je Bahn) und lässt sich zurückholen.
 - **Lageplan**: eigenes Bild, auf dem die Bahnnummern liegen.
 - **PDF**: der ganze Plan zum Drucken, erzeugt auf dem Server.

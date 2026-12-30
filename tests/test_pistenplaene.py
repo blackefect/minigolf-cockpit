@@ -144,7 +144,7 @@ def test_own_map(admin, sql):
 def test_lane_art(admin, sql):
     t = course(admin)
     assert t.count("bahnen/beton/") == 18 and "beton/18.svg" in t
-    assert "bahnen/" not in course(admin, name="Eternit", system="miniaturgolf") and "bahnen/" not in course(admin, name="Cobi", system="cobigolf")
+    assert "<image" not in course(admin, name="Eternit", system="miniaturgolf") and "<image" not in course(admin, name="Cobi", system="cobigolf")
     assert "Kastenpass" in admin.get(P + "/3/bahn/1/bearbeiten") and "Beton Bahn 5" not in admin.get(P + "/3/bahn/1/bearbeiten")
     t = admin.get(P + "/2/bahn/3/bearbeiten")                                                # freie Reihenfolge: je Bahn wählen
     assert "Salto (Normbahn 2)" in t and "Beton Bahn" not in t
@@ -174,6 +174,38 @@ def test_lane_art(admin, sql):
     # Mehr Bahnen: die neuen bekommen ihre Grafik
     course(admin, name="Klein", count="3")
     assert admin.post(P + "/4/bearbeiten", name="Klein", system="beton", count="5").count("bahnen/beton/") == 5
+
+
+def test_arts_page(admin, sql):
+    t = course(admin, name="Eternit", system="miniaturgolf", count="6")                       # freie Reihenfolge: gleich zur Auswahl
+    assert "Wähle jetzt die Grafiken" in t and t.count("<select") == 6 and "Salto (Normbahn 2)" in t and "Beton Bahn" not in t
+    seen = lambda: {f"seen_{r['nr']}": f"{r['version']} {r['art'] or ''}" for r in sql("SELECT nr, version, art FROM lanes WHERE course_id = 1")}
+    arts = lambda: {r["nr"]: r["art"] for r in sql("SELECT nr, art FROM lanes WHERE course_id = 1")}
+    M, url = "miniaturgolf/", P + "/1/grafiken"
+    empty = {f"art_{n}": "" for n in range(1, 7)}
+    assert "Keine Grafik geändert" in admin.post(url, **seen(), **empty)
+    t = admin.post(url, **seen(), **{**empty, "art_1": M + "02", "art_3": M + "18"})
+    assert "Grafiken für 2 Bahnen übernommen" in t and M + "18.svg" in t and arts() == {1: M + "02", 2: None, 3: M + "18", 4: None, 5: None, 6: None}
+    assert sql("SELECT nr FROM lane_versions ORDER BY nr") == [{"nr": 1}, {"nr": 3}]          # die anderen Bahnen bleiben unberührt
+    # Spiegeln nimmt Linien mit, eine andere Grafik beginnt sie von vorn, ein Foto bleibt
+    save(admin, 1, 2, [run(p=[[10, 20, 1], [50, 60, 1]])])
+    save(admin, 3, 2, [run(p=[[10, 20, 1], [50, 60, 1]])])
+    upload(admin, image((400, 400)), 4)
+    t = admin.get(url)
+    assert t.count("Hat schon Linien") == 2 and "Eigenes Foto" in t and "art_4" not in t
+    old = seen()
+    admin.post(url, **old, art_1=M + "02m", art_3=M + "20", art_4=M + "20")
+    r = {r["nr"]: r["runs"] for r in sql("SELECT nr, runs FROM lanes WHERE course_id = 1")}
+    assert arts()[1] == M + "02m" and r[1][0]["p"][0][0] == 10 and r[1][0]["p"][0][1] > 100 and r[3][0]["p"][0][0] != 10 and r[3][0]["baelle"] == "Ball 1"
+    assert arts()[4] is None and sql("SELECT image_id FROM lanes WHERE nr = 4")[0]["image_id"]
+    # Inzwischen geändert: nichts überschreiben, Unberührtes nicht melden
+    t = admin.post(url, **old, art_1=M + "05", art_2=M + "06", art_3=M + "18")
+    assert "Bahn 1 hat inzwischen jemand anderes geändert" in t and "Grafik für eine Bahn übernommen" in t and arts()[1] == M + "02m" and arts()[2] == M + "06" and arts()[3] == M + "20"
+    before = arts()
+    admin.post(url, 400, **seen(), art_5=M + "01", art_6="../x")
+    assert arts() == before
+    # Knopf nur, wo es Grafiken gibt
+    assert "Grafiken wählen" in admin.get(P + "/1") and "Grafiken wählen" not in course(admin, name="F", system="filz")
 
 
 def test_every_art_works(admin, sql):

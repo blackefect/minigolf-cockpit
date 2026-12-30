@@ -8,4 +8,4 @@ Alle Bausteine zeigt die App unter Verwaltung → Design.
 - **Listen statt Tabellen** für Übersichten, damit am Handy nichts abgeschnitten wird.
 - **Je Bereich eine grüne Hauptaktion.** Löschen immer mit `confirm`.
 - **Knöpfe sagen, was passiert** („Gruppe speichern“), Meldungen sagen, wie es weitergeht.
-- **Kein JavaScript**, solange es ohne geht. Einzige Ausnahme bisher: Zeichnen, Lageplan und rollender Ball in den Pistenplänen (`plan-*.js`). So funktionieren Zurück, Neuladen und Lesezeichen von selbst.
+- **Kein JavaScript**, solange es ohne geht. Einzige Ausnahme bisher: Zeichnen, Lageplan, rollender Ball und Vorschau der Bahngrafiken in den Pistenplänen (`plan-*.js`). So funktionieren Zurück, Neuladen und Lesezeichen von selbst.

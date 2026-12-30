@@ -179,6 +179,10 @@ def lines(runs, width):
 
 # --- Hintergrund ---------------------------------------------------------------------------------
 
+def arts_of(system):
+    return [k for k in ARTS if k.startswith(system + "/")]
+
+
 def standard_art(system, nr):
     """Grafik, mit der eine Bahn beginnt. Nur Betonbahnen haben eine feste Reihenfolge, sonst wählt man sie je Bahn aus."""
     key = f"{system}/{nr:02}"

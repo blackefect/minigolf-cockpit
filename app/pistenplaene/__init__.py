@@ -22,6 +22,7 @@ MAX_UPLOAD = 20 * 1024 * 1024
 for name in ("lines", "stroke", "stroke_path", "course_map"):
     bp.add_app_template_global(getattr(plan, name), "plan_" + name)
 bp.add_app_template_global(plan.COLORS, "RUN_COLORS")
+bp.add_app_template_global(plan.arts_of, "plan_arts_of")
 bp.add_app_template_global(plan.mirrored, "plan_mirrored")
 bp.add_app_template_global(plan.first_line, "plan_first_line")
 
@@ -139,6 +140,10 @@ def course_edit(cid):
             for nr in range(1, count + 1):
                 if f"lane_{nr}" in f:
                     db.run("UPDATE lanes SET name = %s WHERE course_id = %s AND nr = %s", (" ".join(f[f"lane_{nr}"].split())[:60], cid, nr))
+            if system != c["system"] or not c.get("id"):
+                if plan.arts_of(system) and not plan.standard_art(system, 1):                     # freie Reihenfolge: gleich zur Auswahl
+                    flash(f"Anlage „{name}“ gespeichert. Wähle jetzt die Grafiken der Bahnen.", "ok")
+                    return redirect(url_for(".arts", cid=cid))
             flash(f"Anlage „{name}“ gespeichert.", "ok")
             return redirect(url_for(".course", cid=cid))
         except Invalid as e:
@@ -225,8 +230,13 @@ def lane_edit(cid, nr):
             return redirect(url_for(".lane_edit", cid=cid, nr=nr + 1) if f.get("next") else url_for(".lane", cid=cid, nr=nr))
         except Invalid as e:
             flash(str(e), "error")
-    arts = [("", plan.SHAPE["name"])] + [(k, a["name"]) for k, a in plan.ARTS.items() if k.startswith(c["system"] + "/") or k == b["art"]]
-    return render_template("pistenplaene/lane_edit.html", c=c, b=b, arts=arts, last=db.value("SELECT max(nr) FROM lanes WHERE course_id = %s", (cid,)))
+    return render_template("pistenplaene/lane_edit.html", c=c, b=b, arts=art_choices(c, [b]), last=db.value("SELECT max(nr) FROM lanes WHERE course_id = %s", (cid,)))
+
+
+def art_choices(c, lanes):
+    """Auswahl der Grafiken: die der Anlagenart und was die Bahnen schon haben."""
+    keys = {*plan.arts_of(c["system"]), *(b["art"] for b in lanes)}
+    return [("", plan.SHAPE["name"])] + [(k, a["name"]) for k, a in plan.ARTS.items() if k in keys]
 
 
 def restart(runs, art, height):
@@ -259,14 +269,49 @@ def art(cid, nr):
         abort(400)
     if key == b["art"] and not b["image_id"]:
         flash("Diese Grafik ist schon ausgewählt.", "ok")
-    elif key and key == plan.mirrored(b["art"]) and not b["image_id"]:
-        runs, drawing = plan.mirror(b["runs"], b["drawing"], b["height"])
-        save_lane(cid, nr, b["notes"], drawing, runs, None, key, "gespiegelt")
-        flash("Bahn gespiegelt.", "ok")
     else:
-        save_lane(cid, nr, b["notes"], [], restart(b["runs"], key, None), None, key, "andere Grafik")
-        flash("Grafik übernommen.", "ok")
+        flash("Bahn gespiegelt." if change_art(b, key) else "Grafik übernommen.", "ok")
     return redirect(url_for(".lane_edit", cid=cid, nr=nr))
+
+
+def change_art(b, key):
+    """Andere Grafik für eine Bahn; True, wenn es nur die gespiegelte ist."""
+    if key and key == plan.mirrored(b["art"]) and not b["image_id"]:
+        runs, drawing = plan.mirror(b["runs"], b["drawing"], b["height"])
+        save_lane(b["course_id"], b["nr"], b["notes"], drawing, runs, None, key, "gespiegelt")
+        return True
+    save_lane(b["course_id"], b["nr"], b["notes"], [], restart(b["runs"], key, None), None, key, "andere Grafik")
+    return False
+
+
+@bp.route("/<int:cid>/grafiken", methods=["GET", "POST"])
+@requires("pistenplaene", "bearbeiten")
+def arts(cid):
+    """Grafiken aller Bahnen auf einmal. Fotos bleiben; was jemand anderes inzwischen geändert hat, auch."""
+    c = load_course(cid)
+    lanes = load_lanes(c)
+    f = request.form
+    if request.method == "POST":
+        wanted = {}
+        for b in lanes:
+            key, seen = f.get(f"art_{b['nr']}"), f.get(f"seen_{b['nr']}", "")
+            if key and key not in plan.ARTS:
+                abort(400)
+            if key is not None and key != seen.partition(" ")[2] and key != (b["art"] or ""):         # hier wurde etwas anderes gewählt
+                wanted[b["nr"]] = key or None, b, seen == f"{b['version']} {b['art'] or ''}" and not b["image_id"]
+        done, late = [nr for nr, w in wanted.items() if w[2]], [str(nr) for nr, w in wanted.items() if not w[2]]
+        for nr in done:
+            change_art(wanted[nr][1], wanted[nr][0])
+        if done:
+            flash("Grafik für eine Bahn übernommen." if len(done) == 1 else f"Grafiken für {len(done)} Bahnen übernommen.", "ok")
+        elif not late:
+            flash("Keine Grafik geändert.", "ok")
+        if late:
+            flash(f"Bahn {', '.join(late)} hat inzwischen jemand anderes geändert. Bitte sieh nach und wähle dort noch einmal.", "error")
+        return redirect(url_for(".arts" if late else ".course", cid=cid))
+    choices = art_choices(c, lanes)
+    return render_template("pistenplaene/arts.html", c=c, lanes=lanes, choices=choices, heights={k: plan.ARTS[k]["height"] for k, _ in choices if k},
+                           shape={**plan.background(None, None), "runs": [], "drawing": [], "image_id": None})
 
 
 @bp.get("/<int:cid>/bahn/<int:nr>/fassungen")
