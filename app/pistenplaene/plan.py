@@ -28,7 +28,7 @@ FIELDS = {"kreis": {"x": 1, "y": 1, "where": "in den Kreis"}, "ring": {"x": 1.42
           "rechteck": {"x": 1.25, "y": 1, "where": "in das Rechteck"}, "blech": {"x": .6, "y": 1, "front": 1.9, "where": "auf den hinteren Teil des Blechs"}}
 SHAPE = {"name": "Einfache Bahnform", "height": 2000, "tee": [500, 1770], "hole": [500, 480], "way": [], "ring": False, "spot": [500, 1770, 0, -1, 60], "back": [100, 60, 800, 1100]}
 
-# Mitgelieferte Bahngrafiken: Schlüssel → {name, height, tee, hole, way, ring, spot, back}, siehe background(). Beton, Miniaturgolf und Filz zeichnet tools/bahnen.py nach der Norm.
+# Mitgelieferte Bahngrafiken: Schlüssel → {name, height, tee, hole, way, ring, spot, back}, siehe background(). Alle außer Kleincobigolf (cobigolf) zeichnet tools/bahnen.py nach der Norm.
 ARTS = json.loads((Path(__file__).parent / "bahnen.json").read_text(encoding="utf-8"))
 
 

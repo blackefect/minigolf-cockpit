@@ -1,4 +1,4 @@
-"""Zeichnet die Bahngrafiken: python3 tools/bahnen.py. Hier stehen die 18 Betonbahnen, in miniaturgolf.py die 30 Miniaturgolfbahnen, in filz.py die 32 Filzbahnen.
+"""Zeichnet die Bahngrafiken: python3 tools/bahnen.py. Hier stehen die 18 Betonbahnen, in miniaturgolf.py die 30 Miniaturgolfbahnen, in filz.py die 32 Filzbahnen, in grosscobigolf.py die 18 Großcobigolfbahnen.
 Form und Maße nach den Normungsbestimmungen für Beton (DMV S 11, Stand 01/2026), eigene Zeichnung.
 Ergebnis: app/static/bahnen/<System>/NN.svg, spiegelbildlich NNm.svg (nur wo die Norm es erlaubt), dazu Maße, Abschlag und Loch in app/pistenplaene/bahnen.json.
 Einheit hier: Zentimeter, y nach unten, der Abschlag liegt links. Zeichenfläche in der App: 1000 breit."""
@@ -51,6 +51,7 @@ class Lane:
     unit, box = 1, None        # Strichstärken im Verhältnis zu Beton; Abschlagfeld statt Abschlagkreis
     spot, turn = 15, 0         # Ablegepunkte: Zentimeter je Einheit im Abschlagfeld (siehe FIELDS in plan.py), Spielrichtung in Grad
     reach = 5                  # Lochplan: so viele Radien des Zielkreises weit zählen Grenzlinie und Hindernisse
+    tees, tee_ring, ring = (), 15, False    # weitere Abschläge, Radius des Abschlagkreises (0: nur Punkt), zusätzlicher Ring um den Abschlag
     middle = None              # Mitte des Abschlagfelds, wenn sie nicht der Abschlag ist
 
     def __init__(self, floor, tee, hole, circle=None, r=125):
@@ -298,7 +299,8 @@ def render(b, flip):
            f'<path d="{floor}" fill="{WALL}" stroke="{WALL}" stroke-width="{w}" stroke-linejoin="round"/>', f'<path d="{floor}" fill="{FLOOR}"/>', *map(item, b.items)]
     tee, hole = at(b.tee), at(b.hole)
     dot = lambda c, r, more: f'<circle cx="{n(c[0])}" cy="{n(c[1])}" r="{n(round(r * u, 1))}" {more}/>'
-    out += [f'<path d="{path(b.box, True)}" fill="{SHADOW}" fill-opacity="0.08" stroke="{WALL}" stroke-width="{n(round(2 * u, 1))}"/>'] if b.box else [dot(tee, 15, f'fill="none" stroke="{DARK}" stroke-width="{n(round(1.5 * u, 1))}"'), dot(tee, 4, f'fill="{DARK}"')]
+    out += [f'<path d="{path(b.box, True)}" fill="{SHADOW}" fill-opacity="0.08" stroke="{WALL}" stroke-width="{n(round(2 * u, 1))}"/>'] if b.box else [dot(tee, b.tee_ring, f'fill="none" stroke="{DARK}" stroke-width="{n(round(1.5 * u, 1))}"')][:b.tee_ring] + [dot(tee, 4, f'fill="{DARK}"')]
+    out += [dot(at(t), 4, f'fill="{DARK}"') for t in b.tees]
     t = math.radians(b.turn * f)
     spot = [*at(b.middle or b.tee), round(math.cos(t), 3), round(math.sin(t), 3), round(b.spot * k, 1)]
     ax, ay, bx, by = behind(b)
@@ -307,16 +309,17 @@ def render(b, flip):
     back = [round(v) for v in (ax, ay, bx - ax, by - ay)]
     if b.circle:
         out.append(dot(hole, 6, f'fill="{DARK}"'))
-    return "".join(out + [item(i) for i in b.extra]) + "</svg>\n", {"height": h, "tee": tee, "hole": hole, "way": [[*at(w), w[2]] for w in b.way], "ring": False, "spot": spot, "back": back}
+    return "".join(out + [item(i) for i in b.extra]) + "</svg>\n", {"height": h, "tee": tee, "hole": hole, "way": [[*at(w), w[2]] for w in b.way], "ring": b.ring, "spot": spot, "back": back}
 
 
 if __name__ == "__main__":
     import filz
+    import grosscobigolf
     import miniaturgolf
     file = ROOT / "pistenplaene/bahnen.json"
     known = {k: v for k, v in json.loads(file.read_text(encoding="utf-8")).items() if k.startswith("cobigolf/")}
     beton = {f"{nr:02}": (f"Beton Bahn {nr}", b) for nr, b in lanes().items()}
-    for system, drawn, mirror in (("beton", beton, MIRROR), ("miniaturgolf", miniaturgolf.lanes(), miniaturgolf.MIRROR), ("filz", filz.lanes(), filz.MIRROR)):
+    for system, drawn, mirror in (("beton", beton, MIRROR), ("miniaturgolf", miniaturgolf.lanes(), miniaturgolf.MIRROR), ("filz", filz.lanes(), filz.MIRROR), ("grosscobigolf", grosscobigolf.lanes(), grosscobigolf.MIRROR)):
         (ROOT / f"static/bahnen/{system}").mkdir(exist_ok=True)
         for nr, (name, b) in drawn.items():
             for flip in (False, True)[:2 if int(nr[:2]) in mirror else 1]:

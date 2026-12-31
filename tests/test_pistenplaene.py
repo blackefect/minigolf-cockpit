@@ -225,7 +225,9 @@ def test_every_art_works(admin, sql):
     assert len([k for k in plan.ARTS if k.startswith("beton/") and k[-1] != "m"]) == 18 == len([k for k in plan.ARTS if k.startswith("cobigolf/")])
     assert {k for k in plan.ARTS if k.startswith("miniaturgolf/") and k[-1].isdigit()} == {f"miniaturgolf/{n:02}" for n in range(1, 31)}
     assert {k for k in plan.ARTS if k[-1] == "m"} == {f"beton/{n:02}m" for n in (4, 5, 9, 11, 12, 13, 14, 16)} | {f"miniaturgolf/{n:02}m" for n in (1, 2, 3, 5, 11, 12, 18, 19, 29)} \
-        | {f"filz/{k}m" for k in ("03", "05", "10", "10b", "11", "11b", "15", "17", "17o", "20", "22")}
+        | {f"filz/{k}m" for k in ("03", "05", "10", "10b", "11", "11b", "15", "17", "17o", "20", "22")} | {f"grosscobigolf/{n:02}m" for n in (3, 6, 13, 17, 18)}
+    assert {k for k in plan.ARTS if k.startswith("grosscobigolf/") and k[-1].isdigit()} == {f"grosscobigolf/{n:02}" for n in range(1, 19)}
+    assert {k for k, a in plan.ARTS.items() if a["ring"]} == {"cobigolf/11", "cobigolf/18", "grosscobigolf/13", "grosscobigolf/13m", "grosscobigolf/16"}
     assert {k for k in plan.ARTS if k.startswith("filz/") and k[-1].isdigit()} == {f"filz/{n:02}" for n in range(1, 33)}
     doc = FPDF()
     doc.add_page()
@@ -341,11 +343,14 @@ def test_joined_lines(admin, sql):
 
 
 def test_cobigolf_formats(admin, sql):
-    """Klein mit Grafikauswahl, Groß ohne; beide gelten auch für Ergebnisse."""
+    """Klein und Groß haben eigene Grafiken; beide gelten auch für Ergebnisse."""
     course(admin, system="cobigolf"), course(admin, system="grosscobigolf")
     assert [r["system"] for r in sql("SELECT system FROM courses ORDER BY id")] == ["cobigolf", "grosscobigolf"]
     assert "Kleincobigolf" in admin.get(P + "/1") and "Großcobigolf" in admin.get(P + "/2")
-    assert "Kastenpass" in admin.get(P + "/1/bahn/1/bearbeiten") and "Kastenpass" not in admin.get(P + "/2/bahn/1/bearbeiten")
+    small, large = (admin.get(P + f"/{cid}/bahn/1/bearbeiten") for cid in (1, 2))
+    assert "Geradschlag" in small and "Startbahn (Normbahn 1)" not in small and "Startbahn (Normbahn 1)" in large and "Geradschlag" not in large
+    admin.post(P + "/2/bahn/1/grafik", art="grosscobigolf/16")
+    assert "grosscobigolf/16.svg" in admin.get(P + "/2/bahn/1") and sql("SELECT art FROM lanes WHERE course_id = 2 AND nr = 1")[0]["art"] == "grosscobigolf/16"
     for table in ("rounds", "tournaments"):
         assert "grosscobigolf" in sql("SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = %s", table + "_system_check")[0]["d"]
 
