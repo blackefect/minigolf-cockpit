@@ -340,6 +340,16 @@ def test_joined_lines(admin, sql):
     assert admin.c.get(P + "/1/pdf").data.startswith(b"%PDF")
 
 
+def test_cobigolf_formats(admin, sql):
+    """Klein mit Grafikauswahl, Groß ohne; beide gelten auch für Ergebnisse."""
+    course(admin, system="cobigolf"), course(admin, system="grosscobigolf")
+    assert [r["system"] for r in sql("SELECT system FROM courses ORDER BY id")] == ["cobigolf", "grosscobigolf"]
+    assert "Kleincobigolf" in admin.get(P + "/1") and "Großcobigolf" in admin.get(P + "/2")
+    assert "Kastenpass" in admin.get(P + "/1/bahn/1/bearbeiten") and "Kastenpass" not in admin.get(P + "/2/bahn/1/bearbeiten")
+    for table in ("rounds", "tournaments"):
+        assert "grosscobigolf" in sql("SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = %s", table + "_system_check")[0]["d"]
+
+
 def test_tee_field(admin, sql):
     """Ablegen: Kreis bei Beton, Rechteck bei Miniaturgolf, Blech bei Filz; die Grafik der Bahn geht vor."""
     from app.pistenplaene import plan

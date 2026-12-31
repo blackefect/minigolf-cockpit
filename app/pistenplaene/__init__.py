@@ -14,7 +14,7 @@ from app.pistenplaene import pdf, plan
 
 bp = Blueprint("pistenplaene", __name__, url_prefix="/pistenplaene")
 
-SYSTEMS = {"beton": "Beton", "miniaturgolf": "Miniaturgolf (Eternit)", "filz": "Filz", "cobigolf": "Cobigolf", "andere": "Andere"}
+SYSTEMS = {"beton": "Beton", "miniaturgolf": "Miniaturgolf (Eternit)", "filz": "Filz", "cobigolf": "Kleincobigolf", "grosscobigolf": "Großcobigolf", "andere": "Andere"}
 MAX_LANES = 36
 KEEP_VERSIONS = 50              # je Bahn
 MAX_UPLOAD = 20 * 1024 * 1024
