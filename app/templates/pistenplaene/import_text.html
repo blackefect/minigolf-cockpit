@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% block title %}CSV oder Text importieren{% endblock %}
+{% block top %}{{ ui.crumbs([('Pistenpläne', url_for('.index'))]) }}{{ ui.head('Pistenplan importieren', 'Aus einer Tabelle oder einem Text wird ein neuer Pistenplan') }}{% include 'pistenplaene/_import_tabs.html' %}{% endblock %}
+{% block content %}{% if not venues %}{% include 'pistenplaene/_no_venue.html' %}{% else %}
+<form method="post" enctype="multipart/form-data" class="stack"><section class="card"><div class="form">{{ ui.select('venue', 'Anlage', [('', 'Bitte wählen')] + venues, f.venue) }}{{ ui.select('system', 'Art', SYSTEMS.items(), f.system or 'beton') }}{{ ui.field('name', 'Name des Plans', f.name, maxlength=80, hint='Nur nötig, wenn eine Anlage mehrere Pläne derselben Art hat') }}
+{{ ui.field('file', 'Datei', type='file', accept='.csv,.txt,text/csv,text/plain', hint='CSV oder Textdatei, höchstens 1 MB') }}
+{{ ui.field('text', 'Oder Text einfügen', f.text, rows=10, hint='Auch Zellen aus Excel, mit ihren Überschriften') }}</div></section>
+<div class="row">{{ ui.button('Pistenplan importieren') }}{{ ui.link('Abbrechen', url_for('.index')) }}</div></form>
+<section class="card"><h2>Tabelle</h2><p>In der ersten Zeile stehen die Überschriften, darunter je Zeile ein Lauf. Pflicht ist nur „Bahn“. Hat eine Bahn mehrere Läufe, bekommt sie mehrere Zeilen.</p><dl class="facts"><dt>Spalten</dt><dd>{{ COLUMNS|join(', ') }}</dd><dt>Weitere</dt><dd>Jede andere Spalte wird zur eigenen Angabe des Laufs, zum Beispiel Schläger</dd></dl><div class="row">{{ ui.link('Vorlage herunterladen', url_for('.import_template')) }}</div></section>
+<section class="card"><h2>Text</h2><p>Jede Bahn beginnt mit einer Zeile wie „Bahn 1“. Darunter stehen Angaben mit Doppelpunkt, alles andere wird zur Beschreibung.</p><p class="lines">{{ EXAMPLE }}</p></section>
+<p class="muted">Die Linien der Läufe zeichnest du danach auf der Bahn.</p>{% endif %}{% endblock %}

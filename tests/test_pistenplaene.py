@@ -599,7 +599,7 @@ def test_import_rights(admin, make, browser, sql):
     send_pdf(b, data, status=403)
     group(admin, sql, "Seher", [uid], pistenplaene="Lesen")
     b.get(P + "/import", 403)
-    assert "PDF importieren" not in b.get(P + "/") and "PDF importieren" in admin.get(P + "/")
+    assert ">Importieren<" not in b.get(P + "/") and ">Importieren<" in admin.get(P + "/")
     group(admin, sql, "Planer", [eid], pistenplaene="Bearbeiten")
     send_pdf(admin, data)
     for path in ("/import/1", "/import/1/seite/1"):                                           # ein angefangener Import gehört nur dem eigenen Konto

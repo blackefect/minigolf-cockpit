@@ -13,7 +13,7 @@ from app import BERLIN, baelle, db, inbox
 from app.access import can, requires
 from app.accounts import Invalid
 from app.modus import OWN, USABLE_VENUE, editable, on_side
-from app.pistenplaene import lesen, pdf, plan
+from app.pistenplaene import lesen, pdf, plan, schreiben
 
 bp = Blueprint("pistenplaene", __name__, url_prefix="/pistenplaene")
 
@@ -237,7 +237,7 @@ def course_delete(cid):
     return redirect(url_for(".index"))
 
 
-# --- PDF importieren -------------------------------------------------------------------------------------
+# --- Importieren -----------------------------------------------------------------------------------------
 
 def new_course(venue, system, name, count, notes="", source=""):
     cid = db.value("INSERT INTO courses (name, venue_id, system, notes, source) VALUES (%s, %s, %s, %s, %s) RETURNING id", (name, venue, system, notes, source))
@@ -289,6 +289,51 @@ def pdf_import():
         except Invalid as e:
             flash(str(e), "error")
     return render_template("pistenplaene/import.html", venues=venues, f=f)
+
+
+TEXT_EXAMPLE = "Bahn 1: Pyramiden\nLauf: Links\nBall: Turnierball 20\nTemperatur: 22 °C\nÜber die linke Bande ins Loch.\nHinweis: Bahn ist morgens feucht\n\nBahn 2: Gerade mittig anspielen"
+
+
+@bp.route("/import/text", methods=["GET", "POST"])
+@requires("pistenplaene", "anlegen")
+def text_import():
+    """Tabelle oder Text, als Datei oder eingefügt. Welches von beiden es ist, erkennt schreiben.read()."""
+    venues, f = venue_choices(), request.form
+    if request.method == "POST":
+        try:
+            if f.get("venue") not in dict(venues):
+                raise Invalid("Bitte wähle die Anlage aus.")
+            if f.get("system") not in SYSTEMS:
+                raise Invalid("Bitte wähle die Art der Anlage.")
+            file, text = request.files.get("file"), f.get("text", "")
+            if bool(file and file.filename) == bool(text.strip()):
+                raise Invalid("Bitte wähle entweder eine Datei oder füge den Text ein." if text.strip() else "Bitte wähle eine Datei aus oder füge einen Text ein.")
+            found = schreiben.read(text if text.strip() else file.read(), MAX_LANES)
+            if len(found["notes"]) > 4000:
+                raise Invalid("Vor der ersten Bahn steht zu viel Text (höchstens 4000 Zeichen).")
+            with db.conn().transaction():                           # bei einem Fehler bleibt kein halber Plan
+                cid = new_course(f["venue"], f["system"], " ".join(f.get("name", "").split())[:80], max(found["lanes"]), found["notes"])
+                for nr, b in found["lanes"].items():
+                    art = plan.standard_art(f["system"], nr)
+                    back = plan.background(art, None)
+                    runs = schreiben.runs_for(nr, b, back, plan.tee_field(f["system"], art, back["ring"]))
+                    db.run("UPDATE lanes SET name = %s WHERE course_id = %s AND nr = %s", (b["name"], cid, nr))
+                    if runs or b["notes"]:
+                        save_lane(cid, nr, b["notes"], [], runs, [], None, art, "importiert", tell=False)
+            report(cid, "angelegt")
+            n, count = len(found["lanes"]), sum(len(b["runs"]) for b in found["lanes"].values())
+            flash(f"Pistenplan importiert: {n} {'Bahn' if n == 1 else 'Bahnen'}, {count} {'Lauf' if count == 1 else 'Läufe'}. Sieh kurz nach, ob alles an der richtigen Stelle steht.", "ok")
+            return redirect(url_for(".course", cid=cid))
+        except Invalid as e:
+            flash(str(e), "error")
+    return render_template("pistenplaene/import_text.html", venues=venues, f=f, SYSTEMS=SYSTEMS, COLUMNS=schreiben.COLUMNS, EXAMPLE=TEXT_EXAMPLE)
+
+
+@bp.get("/import/vorlage.csv")
+@requires("pistenplaene", "anlegen")
+def import_template():
+    """Leere Tabelle mit den Überschriften; das BOM sagt Excel, dass es UTF-8 ist."""
+    return Response("\ufeff" + ";".join(schreiben.COLUMNS) + "\r\n", mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="Pistenplan-Vorlage.csv"'})
 
 
 def load_import(iid, columns):

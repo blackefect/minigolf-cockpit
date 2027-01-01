@@ -1,0 +1,1 @@
+<nav class="tabs" aria-label="Importieren aus">{% for ep, label in (('.pdf_import', 'PDF'), ('.text_import', 'CSV oder Text')) %}<a href="{{ url_for(ep) }}"{% if request.endpoint.endswith(ep) %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>

@@ -168,35 +168,47 @@ def edit(bid):
     return render_template("baelle/edit.html", b=b, bid=bid, v=values, finishes=choices(), makers=known("maker"), series=known("series"), NUMBERS=NUMBERS, SIZES=[(x, x) for x in SIZES], today=datetime.now(BERLIN).date())
 
 
-def read_csv(raw):
-    """CSV aus Excel, Numbers oder LibreOffice: [(Zeilennummer, {Feld: Text})] und die Überschriften, die hier nichts bedeuten."""
+def decode(raw):
+    """Textdatei aus Excel, Numbers, LibreOffice oder einem Editor."""
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = raw.decode("cp1252", "replace")                          # Excel unter Windows
-    text = re.sub(r"\A\s*sep=.\r?\n", "", text)
-    if not text.strip() or "\0" in text:
-        raise Invalid("Das ist keine lesbare CSV-Datei. Speichere die Tabelle als „CSV UTF-8“ und versuche es noch einmal.")
+    return re.sub(r"\A\s*sep=.\r?\n", "", text)
+
+
+def plain(text):
+    """Kleinbuchstaben ohne Umlaute, zum Vergleichen von Überschriften."""
+    return text.strip().lower().translate({ord("ä"): "ae", ord("ö"): "oe", ord("ü"): "ue", ord("ß"): "ss"})
+
+
+def table(text):
+    """CSV mit Semikolon, Komma oder Tabulator: [(Zeilennummer, Zellen)] ohne leere Zeilen."""
     rows = csv.reader(io.StringIO(text, newline=""), delimiter=max(";,\t", key=text.strip().splitlines()[0].count))
-    found, head, unknown = [], None, []
     try:
-        for row in rows:
-            row = [v.strip() for v in row]
-            if not any(row):
-                continue
-            if head is None:
-                first = [re.match(r"[a-z]*", h.lower().translate({ord("ä"): "ae", ord("ö"): "oe", ord("ü"): "ue", ord("ß"): "ss"}))[0] for h in row]
-                head, unknown = [HEADINGS.get(w) for w in first], [h for h, w in zip(row, first) if h and w not in HEADINGS]
-                twice = [COLUMNS[k] for k, n in Counter(filter(None, head)).items() if n > 1]
-                lost = [COLUMNS[k] for k in ("maker", "name") if k not in head]
-                if lost:
-                    raise Invalid(f"In der ersten Zeile fehlt die Spalte {' und '.join(lost)}.")
-                if twice:
-                    raise Invalid(f"Die Spalte {twice[0]} kommt mehrfach vor.")
-            else:
-                found.append((rows.line_num, None if any(row[len(head):]) else {k: v for k, v in zip(head, row) if k}))
+        return [(rows.line_num, cells) for row in rows if any(cells := [v.strip() for v in row])]
     except csv.Error:
         raise Invalid("Die CSV-Datei ist beschädigt und lässt sich nicht lesen.") from None
+
+
+def read_csv(raw):
+    """CSV-Datei: [(Zeilennummer, {Feld: Text})] und die Überschriften, die hier nichts bedeuten."""
+    text = decode(raw)
+    if not text.strip() or "\0" in text:
+        raise Invalid("Das ist keine lesbare CSV-Datei. Speichere die Tabelle als „CSV UTF-8“ und versuche es noch einmal.")
+    found, head, unknown = [], None, []
+    for line, row in table(text):
+        if head is None:
+            first = [re.match(r"[a-z]*", plain(h))[0] for h in row]
+            head, unknown = [HEADINGS.get(w) for w in first], [h for h, w in zip(row, first) if h and w not in HEADINGS]
+            twice = [COLUMNS[k] for k, n in Counter(filter(None, head)).items() if n > 1]
+            lost = [COLUMNS[k] for k in ("maker", "name") if k not in head]
+            if lost:
+                raise Invalid(f"In der ersten Zeile fehlt die Spalte {' und '.join(lost)}.")
+            if twice:
+                raise Invalid(f"Die Spalte {twice[0]} kommt mehrfach vor.")
+        else:
+            found.append((line, None if any(row[len(head):]) else {k: v for k, v in zip(head, row) if k}))
     if not found:
         raise Invalid("Unter den Überschriften stehen keine Bälle.")
     if len(found) > MAX_ROWS:
