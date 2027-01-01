@@ -1,6 +1,7 @@
 """Die 18 Cobigolfbahnen im Großformat nach DMV S 15, Stand 01/2026, eigene Zeichnung. Gezeichnet wird mit tools/bahnen.py.
 Einheit: Zentimeter, y nach unten, Abschlag links. Bahn 12,50 m lang, 1 m breit, Zielkreis 2,55 m, zwei Tore, drei Abschläge.
-Die Norm zeichnet Bahnen verkürzt: Ihre Lage in Längsrichtung ist auf 12,50 m gestreckt, die Form der Hindernisse folgt der Bahnbreite."""
+Die Norm zeichnet Bahnen verkürzt: Ihre Lage in Längsrichtung ist auf 12,50 m gestreckt, die Form der Hindernisse folgt der Bahnbreite.
+Abweichend von der Skizze, wie auf echten Anlagen: Die Bahn wird zum Zielkreis hin etwas breiter, und der Zielkreis ist zum Abschlag hin oval. Beides ist geschätzt."""
 import math
 
 from bahnen import DARK, FLOOR, GRASS, GRASS2, MARK, SHADOW, STEEL, WALL, Lane, arc, rect, ring
@@ -10,18 +11,57 @@ MIRROR = {3, 6, 13, 17, 18}                 # die übrigen sind symmetrisch
 NAMES = ("Startbahn", "Käfig", "Doppelbalken", "Tunnel", "Brücke", "Winkelbalken", "Hochtunnel", "Kastenpass", "Waschbecken", "Hochkrone", "Doppelwelle", "Freischlag",
          "Mensch ärgere dich nicht", "Hochpassage", "Treppe", "Doppeldüse", "Germanenpott", "Hammerbahn")
 R, MID = 127.5, 1122.5                      # Zielkreis
+OVAL, WIDER = 160, 6                        # Halbmesser des Zielkreises zum Abschlag hin, Zuwachs je Seite bis zu seiner Mitte
 NEAR, FAR = 807, 902                        # Ende der kurzen und der langen Hindernisse
 CORNER, DOWN = 750, 372.5                   # Winkelbahnen: Mitte des Schenkels, Abstand des Lochs von der Mittellinie
+
+
+def half(s):
+    """Halbe Bahnbreite nach s Zentimetern Bahn."""
+    return 50 + WIDER * s / MID
 
 
 class Cobi(Mini):
     unit, spot, tee_ring = 1, 4, 0
 
-    def __init__(self, floor=None, circle=(MID, 0), gates=(216, 434)):
-        Lane.__init__(self, floor or [rect(0, -50, MID, 50)], (44, 0), circle, circle, R)
+    def __init__(self, down=0, gates=(216, 434)):
+        """down: Winkelbahn, der Schenkel geht so weit nach unten (negativ: nach oben)."""
+        self.down, self.circle = down, (CORNER, down) if down else (MID, 0)
+        f, w = math.copysign(1, down), half(CORNER)
+        corner = [[(CORNER + f * w, -w)], [(CORNER - f * w, w)]] if down else [[], []]
+        Lane.__init__(self, [[(0, -50), *corner[0], *self.rim(mouth=True), *corner[1], (0, 50)]], (44, 0), self.circle, None, R)
+        self.circle = self.hole                # Lane soll keinen runden Kreis ergänzen, das Loch aber zeichnen
         self.tees = [(g + 40, 0) for g in gates]
         for g in gates:
             self.gate((g, -18), (g, 18))
+
+    def wide(self, p):
+        """Was an der Bande anliegt, geht mit ihr nach außen."""
+        out = []
+        for x, y in p:
+            u = x - CORNER
+            if 49.9 < abs(y) < 52.1 and x < MID - OVAL + 20:
+                y += math.copysign(half(min(x, CORNER) if self.down else x) - 50, y)
+            if self.down and 49.9 < abs(u) < 50.1:
+                x += math.copysign(half(CORNER + abs(y)) - 50, u)
+            out.append((x, y))
+        return out
+
+    def fill(self, p, *a, **k):
+        return super().fill(self.wide(p), *a, **k)
+
+    def line(self, p, *a, **k):
+        return super().line(self.wide(p), *a, **k)
+
+    def put(self, *p):
+        """Punkte ab der Mitte des Zielkreises, u in Spielrichtung."""
+        c, f = self.circle, math.copysign(1, self.down)
+        return [(c[0] - v * f, c[1] + u * f) if self.down else (c[0] + u, c[1] + v) for u, v in p]
+
+    def rim(self, gap=0, mouth=False):
+        """Rand des Zielkreises, gap Zentimeter weiter innen; mouth: offen, wo die Bahn einmündet."""
+        t = 180 - math.degrees(math.asin((half(MID - OVAL * .9) - gap) / (R - gap))) if mouth else 180
+        return self.put(*((x * ((OVAL - gap) / (R - gap) if x < 0 else 1), y) for x, y in arc((0, 0), R - gap, -t, t)))
 
     def gate(self, a, b, color=STEEL):
         """Tor: Linie zwischen zwei Pfosten."""
@@ -43,13 +83,11 @@ class Cobi(Mini):
         """Steigung von x0 (unten) nach x1 (oben) auf heller Fläche."""
         return self.fill(rect(min(x0, x1), -y, max(x0, x1), y), FLOOR).slope(x0, x1, lambda x: y, deep)
 
-    def relay(self, x0, turn=0, cross=True):
+    def relay(self, x0, cross=True):
         """Ablegelinien: 20 cm von der Bande, vom Zielkreis zurück bis x0 Zentimeter vor seine Mitte."""
-        a, c = math.radians(turn), self.circle
-        t = 180 - math.degrees(math.asin(30 / (R - 20)))
-        p = [(-x0, -30), *arc((0, 0), R - 20, -t, t), (-x0, 30)]
-        p = [(c[0] + u * math.cos(a) - v * math.sin(a), c[1] + u * math.sin(a) + v * math.cos(a)) for u, v in p]
-        return self.line(p + p[:1] if cross else p)
+        y = half(MID - x0) - 20
+        p = self.put((-x0, -y)) + self.rim(20, True) + self.put((-x0, y))
+        return Lane.line(self, p + p[:1] if cross else p)
 
     def goal(self, r0, r1):
         """Ablegelinien um einen Kranz von Radius r0 bis r1: innen 7 cm, außen 30 cm entfernt, außen gestrichelt."""
@@ -79,8 +117,7 @@ def lanes():
     x0, x1, top = NEAR - 78, NEAR, NEAR - 39
     b[5] = Cobi().relay(MID - NEAR - 40).posts(x0, x1 - 17).up(x0, top, 23).up(x1, top, 23).line([(top, -23), (top, 23)], "#737E86", 3).rails(x0, x1, 23).border((top + 5, -21), (top + 5, 21))
 
-    leg = lambda y: Cobi([rect(0, -50, CORNER + 50, 50), rect(CORNER - 50, min(y, 0), CORNER + 50, max(y, 0))], (CORNER, y), (198, 403))
-    b[6] = leg(-DOWN).relay(DOWN - 90, -90).body([(672, -50), (700, -50), (724, -26), (710, -11)]).body([(722, 50), (800, -28), (800, 50)]).border((724, -26), (760, 12))
+    b[6] = Cobi(-DOWN, (198, 403)).relay(DOWN - 90).body([(672, -50), (700, -50), (724, -26), (710, -11)]).body([(722, 50), (800, -28), (800, 50)]).border((724, -26), (760, 12))
     b[6].way = [(768, 0, 1)]
 
     q = at(NEAR, 565)
@@ -98,15 +135,16 @@ def lanes():
         m.fill(rect(c[0] - 37.5 * f, -38 * f, c[0] + 37.5 * f, 38 * f), SHADOW, .06)
     m.line([(c[0], -7), (FAR, -7)], DARK, 1.5, True).line([(c[0], 7), (FAR, 7)], DARK, 1.5, True).pit(c, 8).pit((c[0], -23), 2.5).pit((c[0], 23), 2.5).border((FAR + 2, -7), (FAR + 2, 7))
 
-    b[10] = m = Cobi().slope(662, 1005, lambda x: 50).goal(48, 64).line(ring((MID, 0), R - 20) + [(MID + R - 20, 0)])
+    b[10] = m = Cobi().slope(662, 975, lambda x: 50).goal(48, 64)
+    Lane.line(m, m.rim(20))
     m.items = [i for i in m.items if i != ("line", [(434, -18), (434, 18)], STEEL, 3, False)]
     m.border((434, -18), (434, 18))
     for i in range(8):                                                         # Krone: Zinnen, dazwischen Auffahrten
         a = 45 * i
         m.fill(arc((MID, 0), 64, a - 10, a + 10) + arc((MID, 0), 48, a + 10, a - 10), SHADOW, .14)
         m.body(arc((MID, 0), 64, a + 11, a + 34) + arc((MID, 0), 48, a + 34, a + 11))
-    for t in (135, 225):
-        m.pit(arc((MID, 0), R - 20, t, t + 1)[0], 6)
+    for p in m.rim(20)[15::90]:                                                # 45 Grad neben der Bahnmitte
+        m.pit(p, 6)
 
     x0, x1 = FAR - 129, FAR
     crest, dip = (FAR - 97, FAR - 31), FAR - 64
@@ -124,24 +162,24 @@ def lanes():
     m.unit, m.spot, m.box = 2, 46, q((87, 573), (138, 573), (138, 665), (87, 665))
     m.floor.insert(0, m.box)
     m.fill(q((181, 594), (645, 442)) + arc(c, 177 * s, -90, 90) + q((181, 645)), GRASS, None, GRASS2, 5, True)
-    half = lambda x: (26 + (x / s + 87 - 181) * 151 / 464) * s
+    edge = lambda x: (26 + (x / s + 87 - 181) * 151 / 464) * s
     for a, e in ((285, 334), (383, 334)):
         a, e = (a - 87) * s, (e - 87) * s
         for i in range(8):
             u, v = a + (e - a) * i / 8, a + (e - a) * (i + 1) / 8
-            m.fill([(u, -half(u)), (v, -half(v)), (v, half(v)), (u, half(u))], SHADOW, round(.03 + .03 * i, 2))
+            m.fill([(u, -edge(u)), (v, -edge(v)), (v, edge(v)), (u, edge(u))], SHADOW, round(.03 + .03 * i, 2))
     x = (334 - 87) * s
-    m.line([(x, -half(x)), (x, half(x))], GRASS2, 3, True)
+    m.line([(x, -edge(x)), (x, edge(x))], GRASS2, 3, True)
     m.line(q((142, 553), (181, 594)), STEEL, 7).line(q((142, 685), (181, 645)), STEEL, 7).line(q((181, 594), (181, 645)), STEEL, 2)
     x = (502 - 87) * s - 12
-    m.border((x, -half(x)), (x, half(x))).line(ring(c, 143 * s - 20) + [(c[0] + 143 * s - 20, 0)])
+    m.border((x, -edge(x)), (x, edge(x))).line(ring(c, 143 * s - 20) + [(c[0] + 143 * s - 20, 0)])
     m.tees = [((181 - 87) * s + 150, 0), ((383 - 87) * s + 150, 0)]             # je 1,50 m hinter Netz und Hügel
 
     b[13] = m = Cobi(gates=())
     m.tees, m.ring, m.tee_ring, m.spot = [(256, 0), (474, 0)], True, 8, 5.6
     m.gate((154, 31), (166, -3)).gate((428, -17), (440, 17)).body([(178, 50), (178, 34), (237, 29), (237, 50)]).body([(808, -50), (867, -50), (867, -31), (808, -34)])
-    t = 180 - math.degrees(math.asin(30 / (R - 20)))
-    m.line([(480, -30), (788, -30), (788, -15), (887, -10), (887, -30), *arc((MID, 0), R - 20, -t, t), (480, 30)])
+    y = lambda x: half(x) - 20
+    m.line([(480, -y(480)), (788, -y(788)), (788, -15), (887, -10), (887, -y(887)), *m.rim(20, True), (480, y(480))])
     m.line([(237, -50), (237, 29)], MARK, 2, True).line([(867, -31), (867, 50)], MARK, 2, True).border((480, -50), (480, 50))
     m.way = [(212, 30, 1), (434, 0, 1), (838, -31, 1)]
 
@@ -164,7 +202,7 @@ def lanes():
     m.ring, m.tee_ring, m.spot = True, 8, 5.6
     m.way = [(FAR - 99, -20, 1), (FAR - 46, -17, 1), (FAR - 18, 0, 1)]
 
-    b[17] = m = leg(DOWN).relay(DOWN - 90, 90).up(667, 700, 20).rails(667, 700, 21).body(rect(700, -50, 800, 50))
+    b[17] = m = Cobi(DOWN, (198, 403)).relay(DOWN - 90).up(667, 700, 20).rails(667, 700, 21).body(rect(700, -50, 800, 50))
     c = (CORNER, 0)
     m.fill([(700, -11), (718, -9), (718, 9), (700, 11)], FLOOR).fill(rect(741, 20, 759, 50), FLOOR).fill(ring(c, 36), FLOOR)
     for i in range(6):                                                         # Topf: zur Mittellinie hin am tiefsten, vorn fällt er zum Ausgang ab
