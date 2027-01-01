@@ -13,6 +13,7 @@ DEFAULTS = {
     "registration": False, "approval": True, "default_group": None,
     "smtp_host": "", "smtp_port": 587, "smtp_security": "starttls", "smtp_user": "", "smtp_password": "",
     "mail_from": "", "mail_name": "",
+    "mail_log": None,           # letzte Test-E-Mail: at, to, lines
 }
 
 

@@ -4,6 +4,7 @@ Benutzer verwalten kann auch, wer das Recht über eine Gruppe hat; Administrator
 sonst könnte man sich selbst mehr Rechte geben. Alles andere hier ist Administratoren vorbehalten.
 """
 import secrets
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import psycopg
@@ -383,18 +384,24 @@ def email():
         except Invalid as e:
             flash(str(e), "error")
     s = settings.all()
-    return render_template("admin/email.html", s={**s, **{k: v for k, v in f.items() if k != "smtp_password"}}, SECURITY=SECURITY, has_password=bool(s["smtp_password"]))
+    log = s["mail_log"]
+    return render_template("admin/email.html", log=log and {**log, "at": datetime.fromisoformat(log["at"])}, s={**s, **{k: v for k, v in f.items() if k != "smtp_password"}}, SECURITY=SECURITY, has_password=bool(s["smtp_password"]))
 
 
 @bp.post("/e-mail/test")
 @admin_only
 def email_test():
+    log = []
     try:
         to = accounts.clean_email(request.form.get("to"))
-        mail.send(to, "Test", "Der E-Mail-Versand funktioniert.")
-        flash(f"Test-E-Mail an {to} gesendet.", "ok")
+        mail.send(to, "Test", "Der E-Mail-Versand funktioniert.", log)
+        flash(f"Der Mailserver hat die Test-E-Mail an {to} angenommen.", "ok")
     except (Invalid, mail.MailError) as e:
+        if log:
+            log.append(f"Fehler: {e}")
         flash(str(e), "error")
+    if log:
+        settings.save(mail_log={"at": datetime.now(timezone.utc).isoformat(), "to": to, "lines": log})
     return redirect(url_for(".email"))
 
 

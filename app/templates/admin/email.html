@@ -7,4 +7,6 @@
   {{ ui.field('mail_from', 'Absenderadresse', s.mail_from, type='email', required=true) }}
   {{ ui.field('mail_name', 'Absendername', s.mail_name, maxlength=80, hint='Leer: Name der App') }}
   <div>{{ ui.button('Speichern') }}</div></form></section>
-<section class="card"><h2>Testen</h2>{% if mail_ready %}<form method="post" action="{{ url_for('admin.email_test') }}" class="form">{{ ui.field('to', 'Empfänger', user.email, type='email', required=true) }}<div>{{ ui.button('Test-E-Mail senden', '') }}</div></form>{% else %}<p class="muted">Speichere zuerst die Angaben. Danach kannst du hier eine Test-E-Mail senden.</p>{% endif %}</section></div>{% endblock %}
+<section class="card"><h2>Testen</h2>{% if mail_ready %}<form method="post" action="{{ url_for('admin.email_test') }}" class="form">{{ ui.field('to', 'Empfänger', user.email, type='email', required=true) }}<div>{{ ui.button('Test-E-Mail senden', '') }}</div></form>{% else %}<p class="muted">Speichere zuerst die Angaben. Danach kannst du hier eine Test-E-Mail senden.</p>{% endif %}
+{% if log %}<h3>Protokoll der letzten Test-E-Mail</h3><p class="muted">{{ log.at|datum }} an {{ log.to }}</p><p class="lines small">{{ log['lines']|join('\n') }}</p>
+<p class="muted">Antwortet der Server nach „data“ mit 354 und dann mit 250, hat er die E-Mail angenommen. Zugestellt ist sie damit noch nicht. Kommt sie nicht an, sieh im Spam-Ordner nach und prüfe bei deinem E-Mail-Anbieter, ob die Absenderadresse freigegeben ist.</p>{% endif %}</section></div>{% endblock %}

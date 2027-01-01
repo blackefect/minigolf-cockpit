@@ -22,7 +22,7 @@ Dann `http://<server>:8080` öffnen und das Administratorkonto anlegen. Aktualis
 | Eingeladen | Verwaltung → Per E-Mail einladen | setzt die Person über den Link |
 | Registriert | Seite „Registrieren“, wenn erlaubt | setzt die Person über den Link; danach auf Wunsch Freischaltung |
 
-Einladung, Registrierung und „Passwort vergessen“ brauchen den E-Mail-Versand: Verwaltung → E-Mail.
+Einladung, Registrierung und „Passwort vergessen“ brauchen den E-Mail-Versand: Verwaltung → E-Mail. Dort steht auch das Protokoll der letzten Test-E-Mail (Gespräch mit dem Mailserver, ohne Zugangsdaten).
 
 ## Rechte
 

@@ -23,16 +23,43 @@ def _config():
     return {**s, "password": settings.decrypt(s["smtp_password"])}
 
 
-def _send(c, to, subject, body):
+def _client(base, log):
+    """smtplib-Klasse, die das Gespräch mit dem Server in log schreibt: ohne Zugangsdaten und ohne den Text der E-Mail."""
+    class Client(base):
+        secret = False
+
+        def auth(self, mechanism, *args, **kwargs):
+            log.append(f"App: AUTH {mechanism} (Zugangsdaten ausgeblendet)")
+            self.secret = True
+            try:
+                return super().auth(mechanism, *args, **kwargs)
+            finally:
+                self.secret = False
+
+        def putcmd(self, cmd, args=""):
+            if not self.secret:
+                log.append(f"App: {cmd} {args}".rstrip())
+            super().putcmd(cmd, args)
+
+        def getreply(self):
+            code, text = super().getreply()
+            log.append(f"Server: {code} {text.decode('utf-8', 'replace')}".replace("\0", ""))      # Postgres speichert kein NUL
+            return code, text
+    return Client
+
+
+def _send(c, to, subject, body, log=None):
+    log = [] if log is None else log
+    log.append(f"Verbindung zu {c['smtp_host']}, Port {c['smtp_port']}, Verschlüsselung: {c['smtp_security']}")
     m = EmailMessage()
     m["From"], m["To"], m["Subject"] = formataddr((c["mail_name"] or c["app_name"], c["mail_from"])), to, f"{subject} – {c['app_name']}"
     m["Date"], m["Message-ID"] = formatdate(localtime=True), make_msgid(domain=c["mail_from"].split("@")[-1])
     m.set_content(body + f"\n\n--\n{c['app_name']}\n{c['base_url']}\n")
     try:
         if c["smtp_security"] == "tls":
-            server = smtplib.SMTP_SSL(c["smtp_host"], c["smtp_port"], timeout=TIMEOUT, context=ssl.create_default_context())
+            server = _client(smtplib.SMTP_SSL, log)(c["smtp_host"], c["smtp_port"], timeout=TIMEOUT, context=ssl.create_default_context())
         else:
-            server = smtplib.SMTP(c["smtp_host"], c["smtp_port"], timeout=TIMEOUT)
+            server = _client(smtplib.SMTP, log)(c["smtp_host"], c["smtp_port"], timeout=TIMEOUT)
         with server:
             if c["smtp_security"] == "starttls":
                 server.starttls(context=ssl.create_default_context())
@@ -53,8 +80,8 @@ def _send(c, to, subject, body):
         raise MailError(f"Der Mailserver ist nicht erreichbar oder antwortet nicht richtig ({e}).")
 
 
-def send(to, subject, body):
-    _send(_config(), to, subject, body)
+def send(to, subject, body, log=None):
+    _send(_config(), to, subject, body, log)
 
 
 def send_later(to, subject, body):

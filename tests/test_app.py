@@ -1,6 +1,11 @@
+import base64
 import re
 
-from conftest import ORIGIN, PW
+import pytest
+from aiosmtpd.controller import Controller
+from aiosmtpd.smtp import AuthResult
+
+from conftest import ORIGIN, PW, Inbox
 
 
 def gid(sql, name="Mitglieder"):
@@ -154,7 +159,7 @@ def test_roles(admin, sql):
 # --- E-Mail: Einstellungen, Einladung, Registrierung, Passwort vergessen ----------------------
 
 def test_mail_settings(admin, inbox, sql):
-    assert "Test-E-Mail an x@example.org gesendet" in admin.post("/verwaltung/e-mail/test", to="x@example.org")
+    assert "Test-E-Mail an x@example.org angenommen" in admin.post("/verwaltung/e-mail/test", to="x@example.org")
     m = inbox.wait()
     assert (m["to"], m["from"]) == ("x@example.org", "Verein <cockpit@example.org>")
     form = dict(smtp_host="127.0.0.1", smtp_port="18025", smtp_security="none", smtp_user="u", mail_from="cockpit@example.org")
@@ -166,9 +171,28 @@ def test_mail_settings(admin, inbox, sql):
     assert sql("SELECT value FROM settings WHERE key = 'smtp_password'")[0]["value"] == stored
     admin.post("/verwaltung/e-mail", **{**form, "smtp_user": "", "smtp_port": "1"})
     assert sql("SELECT value FROM settings WHERE key = 'smtp_password'")[0]["value"] == ""
-    assert "nicht erreichbar" in admin.post("/verwaltung/e-mail/test", to="x@example.org")
+    assert "Fehler: Der Mailserver ist nicht erreichbar" in admin.post("/verwaltung/e-mail/test", to="x@example.org")
     for bad in ({"smtp_host": "a b"}, {"smtp_port": "99999"}, {"smtp_security": "x"}, {"mail_from": "keine"}):
         assert 'class="note error"' in admin.post("/verwaltung/e-mail", **{**form, **bad})
+
+
+@pytest.mark.parametrize("other", ["PLAIN", "LOGIN"])
+def test_mail_log_hides_password(admin, other):
+    ctl = Controller(Inbox(), hostname="127.0.0.1", port=18026, auth_require_tls=False, auth_exclude_mechanism=[other],
+                     authenticator=lambda server, session, envelope, mechanism, data: AuthResult(success=data.password == b"sehr-geheim", handled=False))
+    ctl.start()
+    try:
+        form = dict(smtp_host="127.0.0.1", smtp_port="18026", smtp_security="none", smtp_user="nutzer", mail_from="cockpit@example.org")
+        admin.post("/verwaltung/e-mail", smtp_password="sehr-geheim", **form)
+        t = admin.post("/verwaltung/e-mail/test", to="x@example.org")
+        assert "Zugangsdaten ausgeblendet" in t and "Server: 235" in t and "App: rcpt to:" in t and "Server: 250 OK" in t
+        for secret in (b"sehr-geheim", b"\0nutzer\0sehr-geheim"):
+            assert secret.decode() not in t and base64.b64encode(secret).decode() not in t
+        admin.post("/verwaltung/e-mail", smtp_password="falsch-falsch", **form)
+        t = admin.post("/verwaltung/e-mail/test", to="x@example.org")
+        assert "Server: 535" in t and "Fehler: Der Mailserver lehnt Benutzername oder Passwort ab." in t
+    finally:
+        ctl.stop()
 
 
 def test_invite(admin, inbox, browser):
