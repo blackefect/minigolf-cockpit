@@ -101,9 +101,41 @@ def clean_played(f, t):
     day = clean_day(f.get("played_on"))
     if day > today():
         raise Invalid("Das Datum liegt in der Zukunft.")
-    if t and not t["start_on"] <= day <= t["end_on"]:
+    if t and t["id"] and not t["start_on"] <= day <= t["end_on"]:
         raise Invalid("An diesem Tag findet das Turnier nicht statt. Ändere das Datum hier oder den Zeitraum beim Turnier.")
     return day
+
+
+def kind_options(vid, system, lanes):
+    """Auswahl „Art“ im Spielzettel: Training, ein Turnier, das hier gespielt wird, oder ein neues. So gibt es keine Turnierrunde ohne Turnier."""
+    here = db.rows("SELECT id, name, start_on FROM tournaments WHERE venue_id = %s AND system = %s AND lanes = %s AND start_on <= %s ORDER BY start_on DESC, id DESC", (vid, system, lanes, today()))
+    return [("training", "Training")] + ([("neu", "Neues Turnier")] if can("ergebnisse", "anlegen") else []) + [(str(t["id"]), f"Turnier: {t['name']}, {t['start_on']:%d.%m.%Y}") for t in here]
+
+
+def chosen_tournament(f, options):
+    """Turnier zur gewählten Art: None beim Training, ein neues hat nur einen Namen."""
+    kind = f.get("kind")
+    if kind not in dict(options):
+        raise Invalid("Bitte wähle Training oder das Turnier.")
+    if kind == "neu":
+        return {"id": None, "name": clean_name(f.get("tournament_name"), "Der Name des Turniers")}
+    return None if kind == "training" else load_tournament(int(kind))
+
+
+def join_tournament(t, vid, system, lanes, day):
+    """Meine nächste freie Runde im Turnier: (Turnier, Runde). Ein neues wird für diesen Tag angelegt, außer jemand war schneller."""
+    me, tid = g.user["id"], t["id"]
+    if not tid:
+        new = (t["name"], vid, system, lanes, day)
+        tid = (db.value("SELECT id FROM tournaments WHERE lower(name) = lower(%s) AND venue_id = %s AND system = %s AND lanes = %s AND %s BETWEEN start_on AND end_on ORDER BY id LIMIT 1", new)
+               or db.value("INSERT INTO tournaments (name, venue_id, system, lanes, start_on, end_on, rounds) VALUES (%s, %s, %s, %s, %s, %s, 1) RETURNING id", (*new, day)))
+    db.run("INSERT INTO tournament_players (tournament_id, player_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (tid, me))
+    t = load_tournament(tid)
+    turn = min(missing(t), default=t["rounds"] + 1)
+    if turn > MAX_ROUNDS:
+        raise Invalid(f"Ein Turnier hat höchstens {MAX_ROUNDS} Runden.")
+    db.run("UPDATE tournaments SET rounds = greatest(rounds, %s) WHERE id = %s", (turn, tid))
+    return tid, turn
 
 
 def filtered():
@@ -176,28 +208,28 @@ def entry():
                 flash(str(e), "error")
             return render_template("ergebnisse/choose.html", venues=venues(), SYSTEMS=SYSTEMS, MAX_LANES=MAX_LANES)
     title = titled(db.row("SELECT name AS venue, place, %s AS system, %s::int AS lanes FROM venues WHERE id = %s", (system, lanes, vid)))["title"]
-    f, repeated = request.form, False
+    f, repeated, options = request.form, False, kind_options(vid, system, lanes)
     if request.method == "POST":
         try:
-            day, note, strokes = clean_played(f, t), clean_note(f.get("note")), clean_strokes(f, lanes)
-            kind = "turnier" if t else f.get("kind")
-            if kind not in KINDS:
-                raise Invalid("Bitte wähle Training oder Turnier.")
+            played = t or chosen_tournament(f, options)
+            day, note, strokes = clean_played(f, played), clean_note(f.get("note")), clean_strokes(f, lanes)
             before = find_rounds("WHERE r.player_id = %s AND r.venue_id = %s AND r.system = %s AND r.played_on = %s", (me, vid, system, day))
             # im Turnier enden Runden oft gleich, dort zählt erst Bahn für Bahn dasselbe
-            repeated = any(x["strokes"] == strokes or x["total"] == sum(strokes) and not (t and x["tournament_id"] == tid) for x in before)
+            repeated = any(x["strokes"] == strokes or x["total"] == sum(strokes) and not (played and played["id"] and x["tournament_id"] == played["id"]) for x in before)
             if not repeated or f.get("again"):
+                if played and not t:
+                    tid, turn = join_tournament(played, vid, system, lanes, day)
                 rid = db.value("""INSERT INTO rounds (player_id, venue_id, system, played_on, kind, strokes, note, tournament_id, tournament_round)
-                                  VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""", (me, vid, system, day, kind, strokes, note, tid, turn if t else None))
-                flash("Runde gespeichert.", "ok")
-                return redirect(url_for(".tournament", tid=tid) if t else url_for(".round_", rid=rid))
+                                  VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""", (me, vid, system, day, "turnier" if played else "training", strokes, note, tid, turn if played else None))
+                flash(f"Als Runde {turn} gespeichert." if played else "Runde gespeichert.", "ok")
+                return redirect(url_for(".tournament", tid=tid) if played else url_for(".round_", rid=rid))
         except Invalid as e:
             flash(str(e), "error")
     # Der Entwurf im Browser gilt, bis hier eine neue Runde gespeichert ist
     last = db.value("SELECT max(id) FROM rounds WHERE player_id = %s AND venue_id = %s", (me, vid))
     day = min(max(today(), t["start_on"]), t["end_on"]) if t else today()
     return render_template("ergebnisse/sheet.html", title=title, lanes=lanes, t=t, turn=turn, f=f, repeated=repeated, old={"played_on": day, "kind": "training"}, r=None,
-                           today=today(), KINDS=KINDS, draft=f"runde-{me}-{last}-{request.query_string.decode()}")
+                           today=today(), options=options, draft=f"runde-{me}-{last}-{request.query_string.decode()}")
 
 
 @bp.route("/<int:rid>/bearbeiten", methods=["GET", "POST"])
@@ -206,21 +238,24 @@ def edit(rid):
     r, f = load_round(rid), request.form
     if not own(r):
         abort(403)
-    t = load_tournament(r["tournament_id"]) if r["tournament_id"] else None
+    t, options = load_tournament(r["tournament_id"]) if r["tournament_id"] else None, kind_options(r["venue_id"], r["system"], r["lanes"])
     if request.method == "POST":
         try:
-            kind = "turnier" if t else f.get("kind")
-            if kind not in KINDS:
-                raise Invalid("Bitte wähle Training oder Turnier.")
-            db.run("UPDATE rounds SET played_on = %s, kind = %s, strokes = %s, note = %s WHERE id = %s",
-                   (clean_played(f, t), kind, clean_strokes(f, len(r["strokes"])), clean_note(f.get("note")), rid))
+            db.run("SELECT pg_advisory_xact_lock(4712)")
+            played = t or chosen_tournament(f, options)
+            day, note, strokes = clean_played(f, played), clean_note(f.get("note")), clean_strokes(f, r["lanes"])
+            tid, turn = (t["id"], r["tournament_round"]) if t else join_tournament(played, r["venue_id"], r["system"], r["lanes"], day) if played else (None, None)
+            db.run("UPDATE rounds SET played_on = %s, kind = %s, strokes = %s, note = %s, tournament_id = %s, tournament_round = %s WHERE id = %s",
+                   (day, "turnier" if played else "training", strokes, note, tid, turn, rid))
             flash("Runde gespeichert.", "ok")
             return redirect(url_for(".round_", rid=rid))
         except Invalid as e:
             flash(str(e), "error")
-    old = {**r, **{f"s_{nr}": s for nr, s in enumerate(r["strokes"], 1)}}
+    if r["kind"] == "turnier":                                          # Turnier inzwischen gelöscht: neu zuordnen
+        options = [("", "Bitte wählen")] + options
+    old = {**r, "kind": "" if r["kind"] == "turnier" else "training", **{f"s_{nr}": s for nr, s in enumerate(r["strokes"], 1)}}
     return render_template("ergebnisse/sheet.html", title=r["title"], lanes=r["lanes"], t=t, turn=r["tournament_round"], f=f, old=old, r=r,
-                           today=today(), KINDS=KINDS)
+                           today=today(), options=options)
 
 
 @bp.post("/<int:rid>/loeschen")

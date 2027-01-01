@@ -52,8 +52,8 @@ def test_round(admin, bob, sql):
     play(admin, [1, 1, 1])
     t = admin.get(E + "/1")
     assert "<h1>Ada Admin: 6</h1>" in t and "Platz 2 von 2, beste 3" in t and "<dt>Rekord</dt><dd>3</dd>" in t and "&lt;Wind&gt;" in t and "Ø 1,50" in t and "<b>Bob</b>" in t
-    t = admin.post(E + "/1/bearbeiten", played_on=str(TODAY), kind="turnier", **sheet([7, 7, 7]))
-    assert "<h1>Ada Admin: 21</h1>" in t and "Turnier" in t and "Mitspieler" not in t
+    t = admin.post(E + "/1/bearbeiten", played_on=str(TODAY), kind="neu", tournament_name="Cup", **sheet([7, 7, 7]))
+    assert "<h1>Ada Admin: 21</h1>" in t and "Turnier, Runde 1" in t and ">Cup</a>" in t and "Mitspieler" not in t
     t = admin.get(E + "/1/bearbeiten")
     assert t.count('value="7"') == 3 and "data-draft" not in t
     assert "Runde von Ada Admin gelöscht" in admin.post(E + "/1/loeschen")
@@ -84,7 +84,7 @@ def test_validation(admin, sql):
     for bad in ([1, 2, ""], [1, 2, 0], [1, 2, 8], [1, 2, "x"], [1, 2, "1.5"], [1, 2, "²"]):
         t = play(admin, bad)
         assert "Bahn 3: Bitte 1 bis 7" in t and 'value="2"' in t, bad                       # Eingaben bleiben stehen
-    for bad in ({"played_on": ""}, {"played_on": "2026-02-30"}, {"played_on": str(date.today() + timedelta(days=3))}, {"played_on": "1890-01-01"}, {"kind": "x"}):
+    for bad in ({"played_on": ""}, {"played_on": "2026-02-30"}, {"played_on": str(date.today() + timedelta(days=3))}, {"played_on": "1890-01-01"}, {"kind": "x"}, {"kind": "turnier"}, {"kind": "99"}, {"kind": "neu"}, {"kind": "neu", "tournament_name": " "}, {"kind": "neu", "tournament_name": "x" * 81}):
         assert 'class="note error"' in play(admin, good, **bad), bad
     assert sql("SELECT * FROM rounds") == []
     assert "Runde gespeichert" in play(admin, good)
@@ -103,7 +103,7 @@ def test_filter_and_stats(admin, bob):
     assert "Sobald Runden erfasst sind" in admin.get(E + "/statistik")
     play(admin, [1, 1, 4], played_on="2026-03-05")
     play(bob, [2, 2, 2], played_on="2026-03-05")
-    play(admin, [3, 3, 3], kind="turnier", played_on="2026-04-05")
+    play(admin, [3, 3, 3], kind="neu", tournament_name="Cup", played_on="2026-04-05")
     play(bob, [1, 2], vid=2, lanes=2, played_on="2026-04-06")
     for query, n in (("", "4 Runden"), ("player=1", "2 Runden"), ("venue=2", "1 Runde<"), ("system=beton", "4 Runden"), ("system=filz", "0 Runden"), ("kind=turnier", "1 Runde<"), ("from=2026-04-01", "2 Runden"), ("to=2026-03-31&player=1", "1 Runde<"),
                      ("player=x&kind=x", "4 Runden"), ("from=quatsch", "4 Runden"), ("player=99999999999999999999", "0 Runden")):
@@ -129,11 +129,11 @@ def test_tournament(admin, bob, make, sql):
     turn = "&tournament=1&round=%d"
     assert "Runde 1 erfassen" in admin.get(E + "/neu?tournament=1&round=1") and "Meine Runde 2 erfassen" in admin.get(E + "/turniere/1")
     for who, strokes in ((admin, [2, 2, 2]), (b, [1, 2, 3]), (e, [3, 3, 3])):
-        assert "Runde gespeichert" in play(who, strokes, query=turn % 1)
+        assert "Als Runde 1 gespeichert" in play(who, strokes, query=turn % 1)
     t = admin.get(E + "/turniere/1")
     assert ranking(t) == [("1", "Bob"), ("2", "Ada Admin"), ("3", "Eva")] and "Runde 1 erfassen" not in t and "Runde 2 erfassen" in t      # gleich viele Schläge: mehr Asse
     assert "schon erfasst" in play(admin, [1, 1, 1], query=turn % 1) and len(sql("SELECT * FROM rounds")) == 3
-    assert "Runde gespeichert" in play(admin, [2, 3, 1], query=turn % 2)                      # gleiche Summe ist im Turnier normal
+    assert "Als Runde 2 gespeichert" in play(admin, [2, 3, 1], query=turn % 2)                      # gleiche Summe ist im Turnier normal
     t = admin.get(E + "/turniere/1")
     assert ranking(t)[:2] == [("1", "Ada Admin"), ("2", "Bob")] and '<td class="num">6</td><td class="num">6</td>' in t     # mehr gespielte Runden zuerst
     assert "erfassen" not in t and "Runde 2 erfassen" in b.get(E + "/turniere/1")
@@ -153,6 +153,28 @@ def test_tournament(admin, bob, make, sql):
     assert {r["played_on"] for r in sql("SELECT played_on FROM rounds")} == {moved}
     assert "gelöscht" in admin.post(E + "/turniere/1/loeschen")
     assert [(r["kind"], r["tournament_id"]) for r in sql("SELECT * FROM rounds")] == [("turnier", None)] * 4
+
+
+def test_tournament_round_needs_its_tournament(admin, bob, sql):
+    """Turnierrunden gibt es nur mit Turnier: ein vorhandenes dieser Anlage oder ein neues, die Runde zählt weiter."""
+    venue(admin)
+    b, uid = bob
+    t = play(admin, [1, 2, 3], kind="neu", tournament_name="Clubabend")
+    assert "Als Runde 1 gespeichert" in t and "<h1>Clubabend</h1>" in t
+    assert "Als Runde 1 gespeichert" in play(b, [1, 1, 3], kind="neu", tournament_name="clubabend")     # gleicher Name am gleichen Tag: dasselbe Turnier
+    assert f'<option value="1">Turnier: Clubabend, {TODAY:%d.%m.%Y}</option>' in b.get(E + "/neu")
+    assert "Als Runde 2 gespeichert" in play(b, [3, 1, 1], kind="1")
+    assert "Meine Runde 2 erfassen" in admin.get(E + "/turniere/1")
+    assert "findet das Turnier nicht statt" in play(admin, [1, 1, 1], kind="1", played_on=str(TODAY - timedelta(days=1)))
+    assert "Turnier: Clubabend" not in admin.get(E + "/neu?venue_id=1&system=filz&lanes=3") and 'class="note error"' in play(admin, [1, 1], lanes=2, kind="1")
+    assert [(r["player_id"], r["kind"], r["tournament_id"], r["tournament_round"]) for r in sql("SELECT * FROM rounds ORDER BY id")] == [(1, "turnier", 1, 1), (uid, "turnier", 1, 1), (uid, "turnier", 1, 2)]
+    assert [t["rounds"] for t in sql("SELECT * FROM tournaments")] == [2]
+    play(admin, [2, 2, 3])                                                                    # Training nachträglich zuordnen
+    admin.post(E + "/4/bearbeiten", played_on=str(TODAY), kind="1", **sheet([2, 2, 3]))
+    assert sql("SELECT * FROM rounds WHERE id = 4")[0]["tournament_round"] == 2
+    admin.post(E + "/turniere/1/loeschen")                                                    # danach fragt das Bearbeiten wieder nach dem Turnier
+    assert '<option value="" selected>Bitte wählen' in admin.get(E + "/4/bearbeiten")
+    assert "Training oder das Turnier" in admin.post(E + "/4/bearbeiten", played_on=str(TODAY), kind="", **sheet([2, 2, 3]))
 
 
 def test_only_same_lane_count_compares(admin):

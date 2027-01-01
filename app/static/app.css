@@ -145,7 +145,7 @@ fieldset { border: 0; min-width: 0; display: grid; gap: var(--s1); } legend { pa
 .with-map { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; } .map-box { border-radius: var(--radius); overflow: hidden; } .map { display: block; width: 100%; height: auto; }
 .sign rect { fill: var(--sign); stroke: #fff; stroke-width: 4; } .sign text { fill: #fff; font-size: 38px; font-weight: 700; text-anchor: middle; } .sign.now rect { fill: #8a5a00; } .sign:hover rect, .sign:focus-visible rect { stroke: var(--accent); }
 #map-form .map { cursor: crosshair; }
-main:has([name=hide]:checked) .run { display: none; }
+main:has([name=hide]:checked) .run, form:not(:has([name=kind] [value=neu]:checked)) .new-tournament { display: none; }
 .tiles { list-style: none; display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } .tiles .card { height: 100%; padding: var(--s3); gap: var(--s3); color: inherit; text-decoration: none; } .tiles a.card:hover { border-color: var(--primary); } .tiles .card > span > * { display: block; } .tiles .plan { width: 100%; height: 170px; } .tiles.wide { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); } .tiles.wide .plan { height: 130px; }
 .names { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); } .lines { white-space: pre-line; }
 
