@@ -3,7 +3,7 @@ import { at, curves, dist, draftKey, dropDraft, node, path, readDraft, roll } fr
 
 const $ = q => document.querySelector(q), form = $('#plan-form'), svg = $('.stage svg'), layer = svg.querySelector('.ink');
 const el = form.elements, H = +svg.dataset.height, W = +svg.dataset.w, FIRST = JSON.parse(svg.dataset.first), HOLE = JSON.parse(svg.dataset.hole), KEY = draftKey(svg);
-const FIELDS = ['name', 'text', 'ablegen', 'richtung', 'baelle', 'quelle'], COLORS = [...document.querySelectorAll('[name=r_farbe]')].map(r => r.value);
+const FIELDS = ['name', 'text', 'ablegen', 'richtung', 'baelle', 'temperatur', 'quelle'], COLORS = [...document.querySelectorAll('[name=r_farbe]')].map(r => r.value);
 const INKS = { r: '#C8201A', b: '#1553C0', s: '#16201B' };
 
 // part: Gezeigt und bearbeitet wird die ganze Bahn (runs) oder der Lochplan (target)
@@ -134,7 +134,7 @@ function panel() {
   }));
   $('.panel').hidden = !r; $('.panel h2').textContent = S.part === 'runs' ? 'Dieser Lauf' : r?.zone?.length ? 'Dieser Bereich' : 'Dieser Punkt';
   if (!r) return;
-  FIELDS.forEach(k => { if (el['r_' + k].value !== r[k]) el['r_' + k].value = r[k]; });
+  FIELDS.forEach(k => { const v = r[k] ?? ''; if (el['r_' + k].value !== v) el['r_' + k].value = v; });
   el.r_dauer.value = r.dauer; el.r_zeigen.checked = r.zeigen; el.r_mehr.value = more(r);
   document.querySelectorAll('[name=r_farbe]').forEach(q => { q.checked = q.value === r.farbe; q.disabled = all().length <= COLORS.length && all().some(o => o !== r && o.farbe === q.value); });
   $('.spots g').replaceChildren(...r.abl.map(inField).map(q => node('circle', { cx: q[0] * 24, cy: -q[1] * 24, r: 7.5 })));
@@ -286,7 +286,7 @@ function show(part) {
 function view() { const B = box(); zoom = 1; svg.style.aspectRatio = `${B[2]} / ${B[3]}`; refresh(); }
 
 /* ---------- Bedienung ---------- */
-const blank = () => ({ name: '', farbe: free(), zeigen: true, text: '', ablegen: '', abl: [], richtung: '', baelle: '', mehr: [], quelle: '', dauer: 5 });
+const blank = () => ({ name: '', farbe: free(), zeigen: true, text: '', ablegen: '', abl: [], richtung: '', baelle: '', temperatur: '', mehr: [], quelle: '', dauer: 5 });
 const free = () => COLORS.find(c => !all().some(r => r.farbe === c)) || COLORS[0];
 const swap = d => { commit(); [all()[cur], all()[cur + d]] = [all()[cur + d], all()[cur]]; cur += d; changed(); refresh(); };
 const actions = {

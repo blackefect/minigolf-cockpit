@@ -59,7 +59,7 @@ with sync_playwright() as p:
     for _ in range(5): g.click("[data-do=undo]")
     assert runs(g)[1]["p"]==p,runs(g)[1]["p"]
     g.click("[data-do=in]"); v=area.get_attribute("viewBox"); g.click("text=Ball rollen"); expect(g.locator(".goal")).to_be_visible(); assert float(area.get_attribute("viewBox").split()[2])>=999; g.click("text=Anhalten"); assert area.get_attribute("viewBox")==v; expect(g.locator(".goal")).to_have_count(0); g.click("[data-do=whole]")       # vergrößert: beim Rollen ganze Bahn, danach wieder der Ausschnitt
-    g.fill("[name=r_name]","Über zwei Banden"); g.fill("[name=r_baelle]","Ball 7"); g.fill("[name=r_mehr]","Schläger: hart\nWind beachten"); g.locator(".place-edit .spots").click(position={"x":29,"y":55}); r=runs(g)[1]
+    g.fill("[name=r_name]","Über zwei Banden"); g.fill("[name=r_baelle]","Ball 7"); g.fill("[name=r_temperatur]","25 °C"); assert runs(g)[1]["temperatur"]=="25 °C"; g.fill("[name=r_mehr]","Schläger: hart\nWind beachten"); g.locator(".place-edit .spots").click(position={"x":29,"y":55}); r=runs(g)[1]
     assert len(r["abl"])==1 and abs(r["abl"][0][0]+1)<.05 and r["abl"][0][1]==0 and r["mehr"]==[{"k":"Schläger","v":"hart"},{"k":"","v":"Wind beachten"}],r
     # Die Linie beginnt nur an den Ablegepunkten: ziehen und Pfeiltasten springen von Punkt zu Punkt
     left=r["p"][0][:2]; assert left[0]==T[0] and 8<T[1]-left[1]<16,left; drag(g,left,(200,60)); assert runs(g)[1]["p"][0][:2]==left

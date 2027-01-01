@@ -240,6 +240,18 @@ def test_every_art_works(admin, sql):
     assert doc.output().startswith(b"%PDF")
 
 
+def test_ball_temperature(admin, sql):
+    from io import BytesIO
+    from pypdf import PdfReader
+    course(admin)
+    save(admin, 1, 1, [run(temperatur=" 25 °C "), run(name="Alt")])                  # der zweite Lauf kennt die Angabe noch nicht
+    assert [r["temperatur"] for r in sql("SELECT runs FROM lanes WHERE nr = 1")[0]["runs"]] == ["25 °C", ""]
+    sql("UPDATE lanes SET runs = runs #- '{1,temperatur}' WHERE nr = 1 RETURNING nr")
+    assert admin.get(P + "/1/bahn/1").count("<dt>Balltemperatur</dt>") == 1 and "r_temperatur" in admin.get(P + "/1/bahn/1/bearbeiten")
+    text = "".join(p.extract_text() for p in PdfReader(BytesIO(admin.c.get(P + "/1/pdf").data)).pages)
+    assert text.count("Balltemperatur: 25 °C") == text.count("Balltemperatur") == 1
+
+
 def test_save_name_and_next(admin, sql):
     course(admin)
     assert "Bahn 2 bearbeiten" in save(admin, 1, 1, [run()], lane_name="  Erste   Bahn ", next="1")

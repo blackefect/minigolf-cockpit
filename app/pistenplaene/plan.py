@@ -1,9 +1,10 @@
 """Plan einer Bahn: Läufe, Skizze, Hintergrund, Lageplan. Ohne Datenbank und Web, damit Seite und PDF dasselbe zeichnen.
 
 Zeichenfläche: immer 1000 breit, die Höhe folgt dem Hintergrund.
-Lauf:   {name, farbe, zeigen, text, ablegen, abl, richtung, baelle, mehr: [{k, v}], quelle, dauer, p: [[x, y, Art], ...]}
+Lauf:   {name, farbe, zeigen, text, ablegen, abl, richtung, baelle, temperatur, mehr: [{k, v}], quelle, dauer, p: [[x, y, Art], ...]}
         Art 0 Bogen: glatte Kurve durch den Punkt, 1 Gerade: Knick wie an der Bande, 2 Übergang: von der Geraden ohne Knick in den Bogen (oder umgekehrt).
         abl sind Ablegepunkte im Abschlagfeld (siehe FIELDS): x nach rechts, y in Spielrichtung, beim Kreis ist 1 der Rand.
+        temperatur (der Bälle) fehlt bei Läufen, die vor dieser Angabe gespeichert wurden.
         zone nur im Lochplan: Umriss des Bereichs [[x, y], ...], leer bei einem Punkt.
 Lochplan: Liste wie die Läufe; die Linie beginnt, wo der Ball liegt. Gezeichnet wird er auf dem hinteren Teil der Bahn (back).
 Skizze: Liste von {t: "f" Strich | "p" Punkt, c: Farbe, p: [[x, y], ...]}
@@ -55,7 +56,7 @@ def clean_run(r, height, target=False):
         raise ValueError
     p[0][2] = p[-1][2] = 1
     color = r["farbe"].upper()
-    return {"name": string(r["name"], 80), "farbe": color if color in COLORS else "", "zeigen": r["zeigen"] is not False, **{k: string(r[k]) for k in TEXTS},
+    return {"name": string(r["name"], 80), "farbe": color if color in COLORS else "", "zeigen": r["zeigen"] is not False, **{k: string(r[k]) for k in TEXTS}, "temperatur": string(r.get("temperatur", "")),
             "abl": [[number(x, -1.5, 1.5), number(y, -1.5, 1.5)] for x, y in r["abl"]],
             "mehr": [m for m in ({"k": string(m["k"], 80), "v": string(m["v"])} for m in r["mehr"]) if m["k"] or m["v"]],
             "dauer": number(r["dauer"], .5, 60), "p": p, **({"zone": zone} if target else {})}

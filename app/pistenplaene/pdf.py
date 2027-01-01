@@ -162,7 +162,7 @@ def lane_block(pdf, b, images, x, y, w, draw, flow=False):
             narrow.text("Ablegen: " + (r["ablegen"] or "siehe Skizze"))
             narrow.text(r["richtung"] and f"Richtung: {r['richtung']}")
             body.y = max(narrow.y, top + 7) if r["abl"] and narrow.y >= top else narrow.y
-        for label, value in (("Richtung", "" if r["abl"] or r["ablegen"] else r["richtung"]), ("Bälle", r["baelle"]), *((m["k"] or "Angabe", m["v"]) for m in r["mehr"])):
+        for label, value in (("Richtung", "" if r["abl"] or r["ablegen"] else r["richtung"]), ("Bälle", r["baelle"]), ("Balltemperatur", r.get("temperatur")), *((m["k"] or "Angabe", m["v"]) for m in r["mehr"])):
             if value:
                 body.text(f"{label}: {value}")
         if not r["zeigen"] and not target:                             # in der großen Zeichnung ausgeblendet: eigene kleine
