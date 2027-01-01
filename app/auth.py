@@ -155,19 +155,23 @@ def account():
             flash(str(e), "error")
     groups = db.rows("SELECT g.name FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.user_id = %s ORDER BY lower(g.name)", (g.user["id"],))
     return render_template("account.html", groups=groups, rights=access.rights_of(g.user), private=modus.private_entries(),
-                           given=modus.shares(), received=modus.shares(False), shareable=modus.shareable())
+                           given=modus.shares(), items=modus.shared_items(), received=modus.shares(False), shareable=modus.shareable())
+
+
+def give(share, *args):
+    """Freigeben und melden."""
+    try:
+        if accounts.throttle(f"share:{g.user['id']}", 30, 15):              # sonst ließen sich Konten durchprobieren
+            raise Invalid("Zu viele Versuche. Bitte warte eine Viertelstunde.")
+        flash(f"Freigegeben für {share(*args)}.", "ok")
+    except Invalid as e:
+        flash(str(e), "error")
 
 
 @bp.post("/konto/freigaben")
 @access.login_required
 def share():
-    f = request.form
-    try:
-        if accounts.throttle(f"share:{g.user['id']}", 30, 15):              # sonst ließen sich Konten durchprobieren
-            raise Invalid("Zu viele Versuche. Bitte warte eine Viertelstunde.")
-        flash(f"Freigegeben für {modus.share(f.get('ident'), f.getlist('module'))}.", "ok")
-    except Invalid as e:
-        flash(str(e), "error")
+    give(modus.share, request.form.get("ident"), request.form.getlist("module"))
     return redirect(url_for(".account"))
 
 
@@ -177,6 +181,23 @@ def unshare(uid):
     modus.unshare(uid)
     flash("Freigabe beendet.", "ok")
     return redirect(url_for(".account"))
+
+
+@bp.post("/konto/freigaben/<kind>/<int:iid>")
+@access.login_required
+def share_item(kind, iid):
+    column, (page, args) = modus.own_item(kind, iid)
+    give(modus.share_item, column, iid, request.form.get("ident"))
+    return redirect(url_for(page, **args))
+
+
+@bp.post("/konto/freigaben/<kind>/<int:iid>/<int:uid>/beenden")
+@access.login_required
+def unshare_item(kind, iid, uid):
+    column, (page, args) = modus.own_item(kind, iid)
+    modus.unshare_item(column, iid, uid)
+    flash("Freigabe beendet.", "ok")
+    return redirect(url_for(".account") if "konto" in request.form else url_for(page, **args))
 
 
 @bp.post("/konto/freigeben")

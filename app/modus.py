@@ -1,5 +1,5 @@
-"""Betriebsmodus der ganzen App und Freigaben zwischen Konten. Wer was sieht, setzt die Datenbank durch (migrations/015_betriebsmodus.sql, 016_freigaben.sql, db.py)."""
-from flask import g, request
+"""Betriebsmodus der ganzen App und Freigaben zwischen Konten. Wer was sieht, setzt die Datenbank durch (migrations/015_betriebsmodus.sql, 016_freigaben.sql, 017_einzelfreigaben.sql, db.py)."""
+from flask import abort, g, request
 
 from app import db, settings
 from app.access import MODULES, can
@@ -70,18 +70,25 @@ def shareable():
 def shares(given=True):
     """[(Konto, Name, Module)]: was ich freigebe oder mir freigegeben ist."""
     mine, other = ("owner_id", "user_id") if given else ("user_id", "owner_id")
-    found = db.rows(f"""SELECT u.id, u.name, array_agg(s.module) AS modules FROM shares s JOIN users u ON u.id = s.{other} WHERE s.{mine} = %s GROUP BY u.id ORDER BY lower(u.name), u.id""", (g.user["id"],))
-    return [(r["id"], r["name"], [m.name for m in MODULES.values() if m.key in r["modules"]]) for r in found]
+    single = "" if given else "UNION SELECT owner_id, user_id, 'einzeln' FROM item_shares"            # eigene einzelne stehen in shared_items()
+    found = db.rows(f"""SELECT u.id, u.name, array_agg(s.module) AS modules FROM (SELECT owner_id, user_id, module FROM shares {single}) s JOIN users u ON u.id = s.{other}
+                        WHERE s.{mine} = %s GROUP BY u.id ORDER BY lower(u.name), u.id""", (g.user["id"],))
+    return [(r["id"], r["name"], [m.name for m in MODULES.values() if m.key in r["modules"]] + ["einzelne Einträge"] * ("einzeln" in r["modules"])) for r in found]
 
 
-def share(ident, modules):
-    """Freigabe für ein Konto setzen; eine frühere wird ersetzt. Liefert den Namen."""
+def recipient(ident):
     ident = (ident or "").strip().lower()
     other = db.row("SELECT id, name FROM users WHERE (username = %(i)s OR email = %(i)s) AND status = 'active'", {"i": ident})
     if not other:
         raise Invalid("Es gibt kein aktives Konto mit diesem Benutzernamen oder dieser E-Mail-Adresse.")
     if other["id"] == g.user["id"]:
         raise Invalid("Das ist dein eigenes Konto.")
+    return other
+
+
+def share(ident, modules):
+    """Freigabe für ein Konto setzen; eine frühere wird ersetzt. Liefert den Namen."""
+    other = recipient(ident)
     modules = [m for m in shareable() if m in modules]
     if not modules:
         raise Invalid("Bitte wähle aus, was du freigeben möchtest.")
@@ -93,6 +100,43 @@ def share(ident, modules):
 
 def unshare(uid):
     db.run("DELETE FROM shares WHERE owner_id = %s AND user_id = %s", (g.user["id"], uid))
+
+
+# Einzeln teilbar: Art in der Adresse: (Spalte in item_shares, Tabelle, Modul, Seite, deren Parameter)
+ITEMS = {"plan": ("course_id", "courses", "pistenplaene", "pistenplaene.course", "cid"), "runde": ("round_id", "rounds", "ergebnisse", "ergebnisse.round_", "rid")}
+
+
+def shared_with(kind, row):
+    """[(Konto, Name)], die diesen Eintrag einzeln sehen. None, wenn es nichts zu teilen gibt: nicht meiner oder ohnehin für alle sichtbar."""
+    if row["owner_id"] != g.user["id"] or not (shared() or row["private"]):
+        return None
+    return [(r["id"], r["name"]) for r in db.rows(f"SELECT u.id, u.name FROM item_shares s JOIN users u ON u.id = s.user_id WHERE s.{ITEMS[kind][0]} = %s ORDER BY lower(u.name), u.id", (row["id"],))]
+
+
+def own_item(kind, iid):
+    """Spalte und Seite eines eigenen Eintrags; alles andere gibt es hier nicht."""
+    column, table, module, page, key = ITEMS.get(kind) or abort(404)
+    if not can(module) or not db.value(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE id = %s AND owner_id = %s)", (iid, g.user["id"])):
+        abort(404)
+    return column, (page, {key: iid})
+
+
+def share_item(column, iid, ident):
+    other = recipient(ident)
+    db.run(f"INSERT INTO item_shares (user_id, {column}) VALUES (%s, %s) ON CONFLICT DO NOTHING", (other["id"], iid))
+    return other["name"]
+
+
+def unshare_item(column, iid, uid):
+    db.run(f"DELETE FROM item_shares WHERE owner_id = %s AND user_id = %s AND {column} = %s", (g.user["id"], uid, iid))
+
+
+def shared_items():
+    """Was ich einzeln freigebe, für die Übersicht im Konto."""
+    return db.rows("""SELECT u.id AS uid, u.name, coalesce(s.course_id, s.round_id) AS id, CASE WHEN s.round_id IS NULL THEN 'plan' ELSE 'runde' END AS kind,
+                             CASE WHEN s.round_id IS NULL THEN concat_ws(' · ', 'Pistenplan ' || v.name, nullif(c.name, '')) ELSE 'Runde vom ' || to_char(r.played_on, 'DD.MM.YYYY') || ' · ' || v.name END AS title
+                      FROM item_shares s JOIN users u ON u.id = s.user_id LEFT JOIN courses c ON c.id = s.course_id LEFT JOIN rounds r ON r.id = s.round_id JOIN venues v ON v.id = coalesce(c.venue_id, r.venue_id)
+                      WHERE s.owner_id = %s ORDER BY lower(u.name), u.id, kind, title, id""", (g.user["id"],))
 
 
 def from_other(row):

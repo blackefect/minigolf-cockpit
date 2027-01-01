@@ -322,3 +322,61 @@ def test_share_mixed_on_one_venue(admin, two, sql):
     t = e.get("/ergebnisse/turniere/1")                                                       # mein Turnier mit voller Rangliste, Bobs Runden sind geteilt
     assert "Cup" in e.get("/ergebnisse/turniere/") and "<b>Bob</b>" in t and "<b>Eva</b>" in t and "tournament=1&amp;player=" in t and t.count("geteilt=1") == 1
     assert "<dt>Rekord</dt><dd>6" in e.get("/ergebnisse/2") and "<b>Bob</b>" in e.get("/ergebnisse/2")
+
+
+def test_share_single_items(admin, two, make, sql):
+    """Ein Plan und eine Runde: nur diese, nur für dieses Konto, nur lesend."""
+    b, bid, e, eid = two
+    switch(admin, "shared")
+    fill(b, "Bodendorf")                                                                      # Runde 1 Training, Runde 2 im Cup
+    b.post("/pistenplaene/1/duplizieren")
+    sql("UPDATE courses SET name = CASE id WHEN 1 THEN 'Erster' ELSE 'Zweiter' END")
+    upload(b, image((400, 400)))
+    iid = sql("SELECT id FROM plan_images")[0]["id"]
+    assert "<summary>Teilen" in b.get("/pistenplaene/1") and "<summary>Teilen" in b.get("/ergebnisse/2")
+    for bad, error in (("bob", "eigenes Konto"), ("niemand", "kein aktives Konto"), ("", "kein aktives Konto")):
+        assert error in b.post("/konto/freigaben/plan/1", ident=bad)
+    for path in ("plan/1", "runde/2", "ball/1", "plan/99", "plan/1/%d/beenden" % eid):        # Fremdes und Unbekanntes gibt es nicht
+        e.post("/konto/freigaben/" + path, 404, ident="eva")
+    assert sql("SELECT * FROM item_shares") == []
+    assert "Freigegeben für Eva." in b.post("/konto/freigaben/plan/1", ident="eva") and "Freigegeben für Eva." in b.post("/konto/freigaben/plan/1", ident="eva")
+    b.post("/konto/freigaben/runde/2", ident="eva")
+    assert len(sql("SELECT * FROM item_shares")) == 2
+    own, t = e.get("/pistenplaene/"), e.get("/pistenplaene/?geteilt=1")
+    assert "Bodendorf" not in own and ">Geteilt</a>" in own and "Erster" in t and "von Bob" in t and "Zweiter" not in t
+    t = e.get("/pistenplaene/1")
+    assert "<summary>Teilen" not in t and "bearbeiten" not in t and e.c.get(f"/pistenplaene/bild/{iid}").status_code == 200
+    assert "Zweiter" not in e.get("/anlagen/1") and "Cup Bodendorf" in e.get("/ergebnisse/?geteilt=1") and "Notiz" not in e.get("/ergebnisse/2")
+    t = e.get("/ergebnisse/turniere/1")
+    assert "<b>Bob</b>" in t and "Meine Runde" not in t and "Ball Bodendorf" not in e.get("/baelle/?q=&geteilt=1")
+    e.get("/pistenplaene/2", 404)
+    e.get("/ergebnisse/1", 404)
+    for path in ("/pistenplaene/1/bearbeiten", "/pistenplaene/1/loeschen", "/pistenplaene/1/duplizieren", "/pistenplaene/1/bahn/1/bearbeiten", "/ergebnisse/2/bearbeiten", "/ergebnisse/2/loeschen"):
+        e.post(path, 403, name="x")
+    e.post("/konto/freigaben/plan/1", 404, ident="ada")                                       # nicht weiterreichen
+    for path in ("/pistenplaene/1", "/ergebnisse/2", "/ergebnisse/turniere/1", "/anlagen/1"):
+        admin.get(path, 404)                                                                  # Dritte sehen nichts
+    t = b.get("/konto")
+    assert "Pistenplan Bodendorf · Erster" in t and "Runde vom" in t and "für Eva" in t and "Bob (einzelne Einträge)" in e.get("/konto")
+    # Ganzes Modul und Einzelnes sind unabhängig; zurück im Personal Mode bleibt es bei dem einen Konto
+    give(b, "eva", "pistenplaene")
+    b.post(f"/konto/freigaben/{eid}/beenden")
+    e.get("/pistenplaene/2", 404)
+    switch(admin, "personal")
+    assert "Erster" in e.get("/pistenplaene/1") and "<summary>Teilen" in b.get("/pistenplaene/1")
+    admin.get("/pistenplaene/1", 404)
+    assert "<h1>Mein Konto" in b.post(f"/konto/freigaben/plan/1/{eid}/beenden", konto="1")
+    e.get("/pistenplaene/1", 404)
+    b.post("/ergebnisse/2/loeschen")
+    assert sql("SELECT * FROM item_shares") == []
+
+
+def test_share_item_needs_ownership_in_the_database(app, two, sql):
+    """Auch ohne die Prüfung im Code lässt die Datenbank nur Eigenes freigeben."""
+    import psycopg
+    from app import db
+    b, bid, e, eid = two
+    course(b)
+    with app.test_request_context(), pytest.raises(psycopg.errors.InsufficientPrivilege):
+        db.scope(eid, "personal")
+        db.run("INSERT INTO item_shares (user_id, course_id) VALUES (%s, 1)", (bid,))

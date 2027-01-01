@@ -4,4 +4,5 @@
   <dt>Unter eigenen Runden</dt><dd>Platz {{ place }} von {{ runs }}, beste {{ best }}</dd><dt>Rekord</dt><dd>{{ record }}</dd></dl>{% if r.note %}<p class="lines">{{ r.note }}</p>{% endif %}</section>
 <section class="group"><h2>Bahnen <span class="muted small">Ø ist der eigene Schnitt</span></h2>{{ ui.scorecard(lanes) }}</section>
 {% if mates %}<section class="group"><h2>Mitspieler</h2><div class="card flush"><ul class="list">{% for m in mates %}<li><a href="{{ url_for('.round_', rid=m.id) }}"><b>{{ m.player }}</b><span class="row">{% if m.aces %}<span class="small">{{ aces(m.aces) }}</span>{% endif %}<b>{{ m.total }}</b></span></a></li>{% endfor %}</ul></div></section>{% endif %}
+{% set kind, item = 'runde', r %}{% include '_share.html' %}
 {% if (r is own or user.is_admin) and editable(r) and can('ergebnisse', 'loeschen') %}{{ ui.confirm('Runde löschen', 'Die Runde wird endgültig gelöscht.', url_for('.delete', rid=r.id), 'Endgültig löschen') }}{% endif %}{% endblock %}

@@ -53,7 +53,7 @@ def create_app():
     def context():
         s = settings.all()
         waiting = access.can("benutzer") and db.value("SELECT count(*) FROM users WHERE status = 'waiting'")
-        return {"app_name": s["app_name"], "user": g.get("user"), "can": access.can, "shared": modus.shared(), "editable": modus.editable, "from_other": modus.from_other, "side": modus.side(), "side_of": modus.side_of, "MODULES": access.MODULES, "ACTIONS": access.ACTIONS,
+        return {"app_name": s["app_name"], "user": g.get("user"), "can": access.can, "shared": modus.shared(), "editable": modus.editable, "from_other": modus.from_other, "shared_with": modus.shared_with, "side": modus.side(), "side_of": modus.side_of, "MODULES": access.MODULES, "ACTIONS": access.ACTIONS,
                 "STATUS": accounts.STATUS, "ORIGIN": accounts.ORIGIN, "MIN_PASSWORD": accounts.MIN_PASSWORD, "waiting": waiting or 0,
                 "registration_open": settings.registration_open(), "mail_ready": settings.mail_ready()}
 
