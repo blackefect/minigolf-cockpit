@@ -549,6 +549,26 @@ def test_import_other_pdf(admin, sql):
     admin.get(P + "/import/1", 404)
 
 
+def test_import_turned_pages(admin, sql):
+    course(admin)
+    send_pdf(admin, book("red", "blue"))                                                      # Farbe unten rechts, nach einer Vierteldrehung unten links
+    spots = {0: (800, 1100), 1: (100, 800), 2: (100, 100), 3: (1100, 100)}
+    for turn, spot in spots.items():
+        i = Image.open(io.BytesIO(admin.c.get(f"{P}/import/1/seite/1?gedreht={turn}").data))
+        assert i.size == ((1200, 900) if turn % 2 else (900, 1200)) and i.getpixel(spot)[1] < 40, turn
+        assert all(i.getpixel(q)[1] > 240 for t, q in spots.items() if t != turn and q[0] < i.width and q[1] < i.height and (t + turn) % 2 == 0), turn
+    admin.get(P + "/import/1/seite/1?gedreht=4", 404)
+    send = lambda areas, turns: admin.c.post(P + "/import/1", data={"system": "beton", "areas": json.dumps(areas), "turns": turns}, headers=ORIGIN, follow_redirects=True)
+    for bad in ("x", "[]", "[0]", "[0,4]", "[0,-1]", '[0,"1"]', "[true,0]", "{}", "5"):
+        assert send([[0, 1, 0, 0, 500, 500]], bad).status_code == 400, bad
+    t = send([], "[1, 0]").text                                                               # die Drehung bleibt nach einem Fehler stehen
+    assert "mindestens eine Bahn" in t and "gedreht=1" in t and 'data-height="750"' in t and 'data-height="1333"' in t
+    assert "Pistenplan importiert" in send([[0, 1, 0, 375, 500, 375], [1, 2, 0, 0, 1000, 1333]], "[1, 0]").text
+    got = sql("SELECT i.photo, i.height FROM lanes l JOIN plan_images i ON i.id = l.image_id ORDER BY nr")
+    cut = Image.open(io.BytesIO(got[0]["photo"]))
+    assert [r["height"] for r in got] == [750, 1333] and all(cut.getpixel(q)[0] > 230 and cut.getpixel(q)[1] < 40 for q in ((20, 20), (cut.width - 20, cut.height - 20)))
+
+
 def test_import_bad_files(admin, sql):
     import pypdf
     course(admin)

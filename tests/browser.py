@@ -1,6 +1,7 @@
 import re
 """Echter Browser gegen eine frische Umgebung (siehe README): Einrichtung, Konto, Rechte; dazu jede Seite hell, dunkel und am Handy
 mit Bildschirmfoto nach /out und Prüfung auf Überbreite und Kontrast (mindestens 4,5:1)."""
+import json
 import os
 from playwright.sync_api import sync_playwright, expect
 URL,CODE,ENG=os.environ["URL"],os.environ["CODE"],os.environ["ENG"]; PW="ein-gutes-passwort"
@@ -193,6 +194,12 @@ with sync_playwright() as p:
     sheets.nth(0).evaluate("e=>e.scrollIntoView({block:'center'})"); g.mouse.move(*corner(0,.1,.12)); g.mouse.down(); g.mouse.move(*corner(0,.2,.3)); expect(g.locator("rect.now")).to_have_count(1); g.mouse.move(*corner(0,.3,.5)); g.mouse.up(); expect(nrs).to_have_count(1)
     g.mouse.click(*corner(0,.87,.5)); expect(g.locator(".page circle")).to_have_count(1); g.mouse.click(*corner(0,.54,.12)); expect(nrs).to_have_count(2); expect(g.locator("#marked")).to_have_text("2 Bahnen markiert")
     nrs.nth(1).fill("7"); nrs.nth(1).press("Tab"); expect(g.locator(":focus")).to_have_text("Entfernen"); g.click("text=Ganze Seite übernehmen >> nth=2"); expect(nrs.nth(2)).to_have_value("8"); g.click(".pages ul button >> nth=2"); expect(nrs).to_have_count(2); nrs.nth(1).fill("1"); nrs.nth(1).press("Tab"); g.click("button:text-is('Pistenplan anlegen')"); expect(g.locator(".note.error")).to_contain_text("zweimal markiert"); expect(nrs).to_have_count(2); nrs.nth(1).fill("2"); nrs.nth(1).press("Tab")
+    # Drehen: viermal ist wieder der Anfang, die Rahmen bleiben auf ihrer Bahn; alle auf einmal
+    marked=lambda: json.loads(g.locator("[name=areas]").input_value()); before=marked(); turn=g.locator("[data-do=turn]"); ratio=lambda i: sheets.nth(i).evaluate("e=>{const i=e.querySelector('img'),s=e.querySelector('svg');return [e.offsetWidth/e.offsetHeight,i.naturalWidth/i.naturalHeight,s.getBoundingClientRect().height/i.getBoundingClientRect().height]}")
+    ready="[...document.images].filter(i=>i.src.includes('/seite/')).slice(0,1).every(i=>i.complete&&i.naturalWidth)"
+    turn.nth(0).click(); g.wait_for_function(ready+"&&document.querySelector('.page img').naturalWidth>document.querySelector('.page img').naturalHeight"); assert all(abs(a-b)<.02 for a,b in zip(ratio(0),(842/595,842/595,1))),ratio(0); g.screenshot(path=f"/out/{ENG}-pdf-gedreht.png",full_page=True)
+    for _ in range(3): turn.nth(0).click()
+    assert all(abs(x-y)<4 for a,b in zip(before,marked()) for x,y in zip(a,b)),(before,marked()); g.click("text=Alle Seiten drehen"); expect(g.locator("[name=turns]")).to_have_value("[1,1,1]"); g.wait_for_function(ready)
     for w in (390,1280): g.set_viewport_size({"width":w,"height":860}); g.wait_for_function("document.images[0].complete"); g.screenshot(path=f"/out/{ENG}-pdf-rahmen-{w}.png",full_page=True)
     g.fill("[name=name]","Aus PDF"); g.click("button:text-is('Pistenplan anlegen')"); expect(g.locator("h1")).to_have_text("Godesberg · Aus PDF"); expect(g.locator(".tiles image, .tiles img")).to_have_count(2); g.wait_for_load_state("networkidle"); g.screenshot(path=f"/out/{ENG}-pdf-plan.png",full_page=True)
     load_pdf(g,fpdf); expect(g.locator("h1")).to_have_text("Bahnen markieren"); g.click("text=Jede Seite ist eine Bahn"); expect(nrs).to_have_count(3); import_path=g.url[len(URL):]

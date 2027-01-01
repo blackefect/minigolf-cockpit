@@ -1,7 +1,7 @@
 // PDF-Import: Bahnen auf den Seiten markieren. areas: [Seite, Bahn, x, y, Breite, Höhe], in Tausendsteln der Seitenbreite
 import { node } from './plan-lib.js';
 const form = document.querySelector('#import-form'), pages = [...form.querySelectorAll('.pages > li')], max = +form.dataset.max, row = document.querySelector('#area').content.firstElementChild;
-const areas = JSON.parse(form.elements.areas.value);
+const areas = JSON.parse(form.elements.areas.value), turns = JSON.parse(form.elements.turns.value);    // turns: Vierteldrehungen je Seite
 let last = Math.max(0, ...areas.map(a => a[1])), start = null;          // start: [Seite, x, y] der ersten Ecke
 
 const frame = (x1, y1, x2, y2) => [Math.min(x1, x2), Math.min(y1, y2), Math.abs(x1 - x2), Math.abs(y1 - y2)].map(Math.round);
@@ -17,8 +17,20 @@ function add(page, rect) {
   const nr = nextNumber();
   if (nr) areas.push([page, last = nr, ...rect]);
 }
+function turn(page) {                                                    // eine Vierteldrehung nach rechts, die Rahmen drehen sich mit
+  const li = pages[page], img = li.querySelector('img'), high = +li.dataset.height, k = 1000 / high, now = Math.round(1000 * k);
+  for (const a of areas) if (a[0] === page) a.splice(2, 4, ...[high - a[3] - a[5], a[2], a[5], a[4]].map(v => Math.round(v * k)));
+  turns[page] = (turns[page] + 1) % 4;
+  const src = new URL(img.src);
+  src.searchParams.set('gedreht', turns[page]);
+  img.src = src;
+  img.height = li.dataset.height = now;
+  li.querySelector('svg').setAttribute('viewBox', `0 0 1000 ${now}`);
+  start = null;
+}
 function store() {
   form.elements.areas.value = JSON.stringify(areas);
+  form.elements.turns.value = JSON.stringify(turns);
   document.querySelector('#marked').value = areas.length === 1 ? '1 Bahn markiert' : areas.length + ' Bahnen markiert';
 }
 function marks() {
@@ -63,6 +75,7 @@ pages.forEach((li, page) => {
     add(page, rect);
     draw();
   });
+  li.querySelector('[data-do=turn]').addEventListener('click', () => { turn(page); draw(); });
   li.querySelector('[data-do=page]').addEventListener('click', () => { start = null; add(page, whole(page)); draw(); });
 });
 document.querySelector('[data-do=all]')?.addEventListener('click', () => {
@@ -71,5 +84,6 @@ document.querySelector('[data-do=all]')?.addEventListener('click', () => {
   pages.forEach((_, page) => add(page, whole(page)));
   draw();
 });
+document.querySelector('[data-do=turn-all]')?.addEventListener('click', () => { pages.forEach((_, page) => turn(page)); draw(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && start) { start = null; draw(); } });
 draw();

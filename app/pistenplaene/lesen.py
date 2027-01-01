@@ -78,13 +78,20 @@ def heights(data):
     return [round(1000 * h / w) for w, h in sizes]
 
 
-def render(data, page, size, area=(0, 0, 1, 1)):
-    """Ausschnitt (x, y, Breite, Höhe als Anteil der Seite) als JPEG, die lange Seite size Bildpunkte."""
+def turned(height, turn):
+    """Höhe einer Seite bei Breite 1000 nach turn Vierteldrehungen."""
+    return round(1_000_000 / height) if turn % 2 else height
+
+
+def render(data, page, size, area=(0, 0, 1, 1), turn=0):
+    """Ausschnitt (x, y, Breite, Höhe als Anteil der Seite) als JPEG, die lange Seite size Bildpunkte. turn dreht die Seite vorher in Vierteln nach rechts."""
     x, y, w, h = area
     with opened(data) as doc:
         p = doc[page]
         W, H = p.get_size()
-        img = p.render(scale=size / max(w * W, h * H), crop=(x * W, max(0, 1 - y - h) * H, max(0, 1 - x - w) * W, y * H)).to_pil().convert("RGB")
+        if turn % 2:
+            W, H = H, W
+        img = p.render(scale=size / max(w * W, h * H), rotation=90 * turn, crop=(x * W, max(0, 1 - y - h) * H, max(0, 1 - x - w) * W, y * H)).to_pil().convert("RGB")
         buf = io.BytesIO()
         img.save(buf, "JPEG", quality=92)
     return buf.getvalue()

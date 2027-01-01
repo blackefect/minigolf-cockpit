@@ -287,9 +287,21 @@ def load_import(iid, columns):
 @requires("pistenplaene", "anlegen")
 def pdf_page(iid, nr):
     p = load_import(iid, "p.file, p.heights")
-    if not 1 <= nr <= len(p["heights"]):
+    turn = request.args.get("gedreht", 0, int)
+    if not 1 <= nr <= len(p["heights"]) or turn not in range(4):
         abort(404)
-    return Response(lesen.render(p["file"], nr - 1, 1200), mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+    return Response(lesen.render(p["file"], nr - 1, 1200, turn=turn), mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+def clean_turns(text, count):
+    """Vierteldrehungen je Seite."""
+    try:
+        turns = json.loads(text) if text else [0] * count
+        if len(turns) != count or not all(type(t) is int and 0 <= t < 4 for t in turns):
+            raise ValueError
+        return turns
+    except plan.BROKEN:
+        abort(400)
 
 
 def clean_areas(text, heights):
@@ -317,26 +329,28 @@ def clean_areas(text, heights):
 def pdf_lanes(iid):
     f = request.form
     p = load_import(iid, "p.id, p.heights, p.venue_id, v.name AS venue" + (", p.file" if f else ""))
+    turns = clean_turns(f.get("turns"), len(p["heights"]))
+    heights = [lesen.turned(h, t) for h, t in zip(p["heights"], turns)]
     if request.method == "POST":
         try:
             name, system = " ".join(f.get("name", "").split())[:80], f.get("system")
             if system not in SYSTEMS:
                 raise Invalid("Bitte wähle die Art der Anlage.")
-            areas = clean_areas(f.get("areas"), p["heights"])
+            areas = clean_areas(f.get("areas"), heights)
             with db.conn().transaction():
                 cid = new_course(p["venue_id"], system, name, max(areas))
                 for nr, (page, (x, y, w, h)) in areas.items():
-                    high = p["heights"][page]
+                    high = heights[page]
                     if not 1 / 4 <= w / h <= 4:
                         raise Invalid(f"Bahn {nr} ist zu schmal oder zu breit markiert. Erlaubt ist höchstens 4:1.")
-                    image, _ = add_image(FileStorage(io.BytesIO(lesen.render(p["file"], page, 1600, (x / 1000, y / high, w / 1000, h / high))), "bahn.jpg"))
+                    image, _ = add_image(FileStorage(io.BytesIO(lesen.render(p["file"], page, 1600, (x / 1000, y / high, w / 1000, h / high), turns[page])), "bahn.jpg"))
                     save_lane(cid, nr, "", [], [], [], image, plan.standard_art(system, nr), "aus PDF")
             db.run("DELETE FROM plan_imports WHERE id = %s", (iid,))
             flash("Pistenplan importiert. Öffne eine Bahn, um Läufe darauf zu zeichnen.", "ok")
             return redirect(url_for(".course", cid=cid))
         except Invalid as e:
             flash(str(e), "error")
-    return render_template("pistenplaene/import_lanes.html", p=p, f=f, SYSTEMS=SYSTEMS, MAX_LANES=MAX_LANES)
+    return render_template("pistenplaene/import_lanes.html", p=p, f=f, turns=turns, heights=heights, SYSTEMS=SYSTEMS, MAX_LANES=MAX_LANES)
 
 
 # --- Eigener Lageplan: ein Bild, auf dem die Bahnnummern liegen ------------------------------------------
