@@ -32,8 +32,8 @@ def ranking(t):
     return re.findall(r'<td class="place">(.*?)</td><th[^>]*>.*?<b>(.*?)</b>', t)
 
 
-def tournament(b, *members, **extra):
-    return b.post(E + "/turniere/neu", **{"name": "Pokal", "venue_id": "1", "system": "beton", "lanes": "3", "start_on": str(TODAY), "rounds": "2", "player": list(members), **extra})
+def tournament(b, **extra):
+    return b.post(E + "/turniere/neu", **{"name": "Pokal", "venue_id": "1", "system": "beton", "lanes": "3", "start_on": str(TODAY), "rounds": "2", **extra})
 
 
 def test_round(admin, bob, sql):
@@ -123,9 +123,11 @@ def test_tournament(admin, bob, make, sql):
     (b, bob), (e, eva) = bob, make("eva")
     group(admin, sql, "Noch eine", [eva], ergebnisse="Verwalten")
     assert "Noch kein Turnier" in admin.get(E + "/turniere/")
-    for bad in ({"name": " "}, {"venue_id": "9"}, {"system": "x"}, {"lanes": "0"}, {"rounds": "0"}, {"rounds": "21"}, {"player": []}, {"player": ["99"]}, {"start_on": ""}, {"end_on": str(TODAY - timedelta(days=1))}):
-        assert 'class="note error"' in tournament(admin, 1, bob, **bad), bad
-    assert "0 von 6 Runden" not in tournament(admin, 1, bob, eva) and "0 von 6 Runden" in admin.get(E + "/turniere/")
+    for bad in ({"name": " "}, {"venue_id": "9"}, {"system": "x"}, {"lanes": "0"}, {"rounds": "0"}, {"rounds": "21"}, {"start_on": ""}, {"end_on": str(TODAY - timedelta(days=1))}):
+        assert 'class="note error"' in tournament(admin, **bad), bad
+    assert ranking(tournament(admin, player=[bob, eva])) == [("–", "Ada Admin")] and "0 von 2 Runden" in admin.get(E + "/turniere/")     # andere lassen sich nicht eintragen
+    t = b.get(E + "/turniere/1")
+    assert "Meine Runde 1 erfassen" in t and "Meine Runde 2 erfassen" not in t
     turn = "&tournament=1&round=%d"
     assert "Runde 1 erfassen" in admin.get(E + "/neu?tournament=1&round=1") and "Meine Runde 2 erfassen" in admin.get(E + "/turniere/1")
     for who, strokes in ((admin, [2, 2, 2]), (b, [1, 2, 3]), (e, [3, 3, 3])):
@@ -141,15 +143,13 @@ def test_tournament(admin, bob, make, sql):
     assert "findet das Turnier nicht statt" in play(b, [1, 1, 1], query=turn % 2, played_on=str(TODAY - timedelta(days=1)))
     for n in (0, 3, -1):
         admin.get(f"{E}/neu?tournament=1&round={n}", 404)
-    tournament(admin, bob, eva, name="Ohne mich")
-    assert "erfassen" not in admin.get(E + "/turniere/2")
-    admin.get(f"{E}/neu?tournament=2&round=1", 404)
     venue(admin, "Bodendorf")
-    form = {"name": "Pokal", "venue_id": "1", "system": "beton", "lanes": "3", "start_on": str(TODAY), "rounds": "2", "player": [1, bob, eva]}
-    for bad in ({"venue_id": "2"}, {"system": "filz"}, {"lanes": "4"}, {"rounds": "1"}, {"player": [1, bob]}, {"start_on": str(TODAY - timedelta(days=9)), "end_on": str(TODAY - timedelta(days=8))}, {"start_on": str(TODAY + timedelta(days=9))}):
+    form = {"name": "Pokal", "venue_id": "1", "system": "beton", "lanes": "3", "start_on": str(TODAY), "rounds": "2"}
+    for bad in ({"venue_id": "2"}, {"system": "filz"}, {"lanes": "4"}, {"rounds": "1"}, {"start_on": str(TODAY - timedelta(days=9)), "end_on": str(TODAY - timedelta(days=8))}, {"start_on": str(TODAY + timedelta(days=9))}):
         assert 'class="note error"' in admin.post(E + "/turniere/1/bearbeiten", **{**form, **bad}), bad
     moved = TODAY - timedelta(days=5)
     assert "gespeichert" in admin.post(E + "/turniere/1/bearbeiten", **{**form, "name": "Cup", "start_on": str(moved)})
+    assert len(ranking(admin.get(E + "/turniere/1"))) == 3                                     # Bearbeiten lässt die Spieler, wie sie sind
     assert {r["played_on"] for r in sql("SELECT played_on FROM rounds")} == {moved}
     assert "gelöscht" in admin.post(E + "/turniere/1/loeschen")
     assert [(r["kind"], r["tournament_id"]) for r in sql("SELECT * FROM rounds")] == [("turnier", None)] * 4
@@ -191,7 +191,7 @@ def test_results_are_kept(admin, bob):
     """Anlagen und Konten mit Ergebnissen bleiben."""
     venue(admin)
     b, bob = bob
-    for add, remove in ((lambda: play(b, [1, 2, 3]), "/1/loeschen"), (lambda: tournament(admin, bob), "/turniere/1/loeschen")):
+    for add, remove in ((lambda: play(b, [1, 2, 3]), "/1/loeschen"), (lambda: tournament(b), "/turniere/1/loeschen")):
         add()
         assert "Lösche sie zuerst" in admin.post("/anlagen/1/loeschen") and "sperre das Konto" in admin.post(f"/verwaltung/benutzer/{bob}/loeschen")
         admin.post(E + remove)
@@ -202,7 +202,7 @@ def test_rights(admin, make, sql):
     venue(admin)
     b, bob = make("bob")
     play(admin, [1, 2, 3])
-    tournament(admin, 1)
+    tournament(admin)
     b.get(E + "/", 403)
     group(admin, sql, "Leser", [bob], ergebnisse="Lesen")
     for p in ("/", "/1", "/statistik", "/turniere/", "/turniere/1"):
@@ -301,7 +301,7 @@ def test_link_combined_tournament(admin, sql, site):
 def test_link_adopts_what_is_there(admin, sql, site):
     """Von Hand angelegtes Turnier und einzeln eingetragene Runde werden nicht verdoppelt."""
     venue(admin, "Helle")
-    tournament(admin, 1, name="9. adventsturnier", system="miniaturgolf", start_on="2026-12-12", rounds="1")
+    tournament(admin, name="9. adventsturnier", system="miniaturgolf", start_on="2026-12-12", rounds="1")
     admin.post(f"{E}/neu?venue_id=1&system=miniaturgolf&lanes=3", played_on="2026-12-12", kind="training", **sheet([1, 2, 1]))
     site[BA + "116.htm"] = page(("E", "Halver Helle Miniaturgolf", [[1, 2, 1], [1, 1, 1]]))
     assert "2 neuen Runden" in post(admin)
