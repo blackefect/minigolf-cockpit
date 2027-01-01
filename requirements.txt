@@ -5,3 +5,4 @@ cryptography>=44
 tzdata
 pillow>=11
 fpdf2>=2.9,<3
+pypdfium2>=5,<6

@@ -13,7 +13,7 @@ COOKIE = "cockpit"
 BERLIN = ZoneInfo("Europe/Berlin")
 ERRORS = {403: ("Kein Zugriff", "Für diese Seite fehlt dir die Berechtigung. Ein Administrator kann sie freigeben."),
           404: ("Nicht gefunden", "Diese Seite gibt es nicht oder nicht mehr."),
-          413: ("Datei zu groß", "Ein Foto darf höchstens 20 MB groß sein."),
+          413: ("Datei zu groß", "Ein Foto darf höchstens 20 MB groß sein, ein PDF höchstens 50 MB."),
           500: ("Etwas ist schiefgegangen", "Der Fehler wurde protokolliert. Versuche es bitte noch einmal.")}
 
 

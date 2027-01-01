@@ -449,3 +449,148 @@ def test_target_plan(admin, sql):
     assert sql("SELECT target FROM lanes WHERE nr = 5")[0]["target"][1]["zone"][0] == [700, 275]                # gespiegelt
     admin.post(P + "/1/bahn/5/grafik", art="beton/01")
     assert sql("SELECT target FROM lanes WHERE nr = 5")[0]["target"] == []
+
+
+# --- PDF importieren ----------------------------------------------------------------------------
+
+def book(*pages, **save):
+    """PDF mit einfarbigen Seiten; sizes in Punkt."""
+    from PIL import ImageDraw
+    sheets = []
+    for color in pages:
+        i = Image.new("RGB", (600, 800), "white")
+        ImageDraw.Draw(i).rectangle((300, 400, 600, 800), fill=color)                       # unten rechts ein Viertel in Farbe
+        sheets.append(i)
+    buf = io.BytesIO()
+    sheets[0].save(buf, "PDF", save_all=True, append_images=sheets[1:], **save)
+    return buf.getvalue()
+
+
+def send_pdf(b, data, vid="1", status=200, path=P + "/import"):
+    r = b.c.post(path, data={"venue": vid, "file": (io.BytesIO(data), "plan.pdf")}, headers=ORIGIN, follow_redirects=True)
+    assert r.status_code == status, r.text[:2000]
+    return r.text
+
+
+def test_import_cockpit_pdf(admin, sql):
+    """Herunterladen, hochladen: derselbe Plan noch einmal, bearbeitbar und unabhängig vom ersten."""
+    course(admin, name="Turnier", system="filz", count="5")
+    sql("UPDATE courses SET notes = 'Notiz ✓', source = 'Quelle'")
+    target = run(zone=[[400, 400], [500, 400], [450, 500]])
+    save(admin, 1, 1, [run(text="Erste\nzweite 日本"), run(name="Aus", zeigen=False, farbe="#007FD0")], notes="Hinweis", lane_name="Blitz", target=json.dumps([target]), drawing='[{"t":"f","c":"s","p":[[1,2],[300,400]]}]')
+    admin.post(P + "/1/bahn/2/grafik", art="filz/05")
+    upload(admin, image((1500, 900)), 3)
+    save(admin, 3, 2, [run(p=[[10, 10, 1], [500, 200, 0], [990, 400, 1]])])
+    admin.c.post(P + "/1/lageplan/bild", data={"photo": (io.BytesIO(image((500, 400))), "f.jpg")}, headers=ORIGIN)
+    admin.post(P + "/1/lageplan", places='{"1": [100, 200]}')
+    data = admin.c.get(P + "/1/pdf").data
+    assert "mit allen Läufen" in send_pdf(admin, data)
+    q = "SELECT nr, name, notes, drawing, runs, target, art, map_x, map_y, image_id IS NOT NULL AS image FROM lanes WHERE course_id = %s ORDER BY nr"
+    assert sql(q, 2) == sql(q, 1) and sql(q, 2)[0]["runs"][1]["zeigen"] is False and sql(q, 2)[1]["art"] == "filz/05"
+    c = "SELECT name, system, notes, source, venue_id FROM courses WHERE id = %s"
+    assert sql(c, 2) == sql(c, 1) and len(sql("SELECT * FROM plan_images")) == 4 and sql("SELECT i.height FROM courses c JOIN plan_images i ON i.id = map_id WHERE c.id = 2") == [{"height": 800}]
+    assert [r["nr"] for r in sql("SELECT nr FROM lane_versions WHERE course_id = 2 ORDER BY nr")] == [1, 3] and "aus PDF" in admin.get(P + "/2/bahn/1/fassungen")
+    admin.post(P + "/1/loeschen")
+    assert "zweite 日本" in admin.get(P + "/2/bahn/1") and not sql("SELECT * FROM plan_imports")
+    assert admin.c.get(P + "/2/pdf").data.startswith(b"%PDF") and b"Ada" not in json.dumps(sql(q, 2), default=str).encode()
+
+
+def test_import_rejects_broken_cockpit_pdf(admin, sql):
+    """Der Anhang ist eine Eingabe wie jede andere: Was das Formular ablehnt, kommt auch so nicht hinein."""
+    from fpdf import FPDF
+    from app.pistenplaene import lesen
+    course(admin, count="1")
+    save(admin, 1, 1, [run()])
+    good = sql("SELECT nr, name, notes, drawing, runs, target, art, map_x, map_y FROM lanes")[0]
+    lane = {**good, "image": None}
+    plan_ = {"version": 1, "name": "", "system": "beton", "notes": "", "source": "", "map": None, "lanes": [lane]}
+
+    def made(d, **files):
+        doc = FPDF()
+        doc.add_page()
+        doc.embed_file(bytes=d if isinstance(d, bytes) else json.dumps(d).encode(), basename=lesen.PLAN)
+        for name, f in files.items():
+            doc.embed_file(bytes=f, basename=name)
+        return bytes(doc.output())
+    for bad in (b"{", b"[]", b"[" * 100000, {**plan_, "version": 2}, {**plan_, "system": "x"}, {**plan_, "lanes": []}, {**plan_, "lanes": [lane] * 37}, {**plan_, "lanes": [lane, lane]}, {**plan_, "map": "weg.jpg"}, {**plan_, "name": "x" * 81},
+                *({**plan_, "lanes": [{**lane, **c}]} for c in ({"nr": 2}, {"nr": "1"}, {"runs": [{"p": 1}]}, {"runs": {}}, {"drawing": [{"t": "x"}]}, {"target": [1]}, {"art": []}, {"map_x": "1"}, {"notes": None}, {"image": "weg"}))):
+        t = send_pdf(admin, made(bad))
+        assert 'class="note error"' in t and "PDF hochladen" in t, bad
+    assert 'class="note error"' in send_pdf(admin, made({**plan_, "map": "a", "lanes": [lane, {**lane, "nr": 2, "image": "b"}]}, a=image((400, 400)), b=b"kein Bild"))
+    assert len(sql("SELECT * FROM courses")) == 1 and len(sql("SELECT * FROM lanes")) == 1 and not sql("SELECT * FROM plan_images")      # nichts halb angelegt
+    t = send_pdf(admin, made({**plan_, "lanes": [{**lane, "name": "<i>x", "art": "gibt/es/nicht"}]}))
+    assert "&lt;i&gt;x" in t and sql("SELECT art FROM lanes ORDER BY course_id DESC")[0]["art"] is None
+
+
+def test_import_other_pdf(admin, sql):
+    course(admin)
+    t = send_pdf(admin, book("red", "blue", "lime"))
+    assert "Bahnen markieren" in t and t.count('class="page"') == 3 and 'data-height="1333"' in t and len(sql("SELECT * FROM courses")) == 1
+    page = admin.c.get(P + "/import/1/seite/2")
+    i = Image.open(io.BytesIO(page.data))
+    assert page.mimetype == "image/jpeg" and i.size == (900, 1200) and i.getpixel((800, 1100))[2] > 240 and i.getpixel((100, 100)) > (240, 240, 240)
+    post = lambda areas, **d: admin.post(P + "/import/1", areas=areas if isinstance(areas, str) else json.dumps(areas), **{"system": "beton", "name": "Alt", **d})
+    for bad, error in (([], "mindestens eine Bahn"), ([[0, 1, 0, 0, 500, 500], [1, 1, 0, 0, 500, 500]], "Bahn 1 ist zweimal"), ([[0, 37, 0, 0, 500, 500]], "zwischen 1 und 36"), ([[0, "1", 0, 0, 500, 500]], "zwischen 1 und 36"), ([[0, 1, 0, 0, 1000, 100]], "zu schmal")):
+        t = post(bad)
+        assert error in t and json.dumps(bad).replace('"', "&#34;") in t and "<title>Bahnen markieren" in t and "abmelden" in t, bad      # Markierungen bleiben stehen
+    assert "wähle die Art" in post([[0, 1, 0, 0, 500, 500]], system="x")
+    for bad in ("x", "{}1", "[1]", "[[3,1,0,0,9,9]]", "[[-1,1,0,0,9,9]]", "[[0,1,0,0,null,9]]", "[[0,1,NaN,0,9,9]]", "[[true,1,0,0,9,9]]"):
+        assert admin.c.post(P + "/import/1", data={"areas": bad, "system": "beton"}, headers=ORIGIN).status_code == 400, bad
+    assert len(sql("SELECT * FROM courses")) == 1
+    # Seite 1 als Ausschnitt unten rechts, Seite 3 ganz, Seite 2 bleibt weg
+    t = post([[0, 4, 500, 667, 500, 666], [2, 2, 0, 0, 1000, 1333]])
+    assert "Godesberg · Alt</h1>" in t and "Pistenplan importiert" in t and t.count("Noch kein Plan") == 2
+    cid = sql("SELECT max(id) AS id FROM courses")[0]["id"]                                   # abgelehnte Versuche verbrauchen Nummern
+    got = {r["nr"]: r for r in sql("SELECT l.nr, l.art, i.photo, i.height FROM lanes l LEFT JOIN plan_images i ON i.id = l.image_id WHERE course_id = %s", cid)}
+    assert set(got) == {1, 2, 3, 4} and got[4]["height"] == 1332 and got[2]["height"] == 1333 and got[1]["photo"] is None and got[1]["art"] == "beton/01"
+    cut = Image.open(io.BytesIO(got[4]["photo"]))
+    assert max(cut.size) == 1600 and all(cut.getpixel(q)[0] > 230 and cut.getpixel(q)[1] < 40 for q in ((20, 20), (cut.width - 20, cut.height - 20)))
+    assert not sql("SELECT * FROM plan_imports") and "gespeichert" in admin.post(f"{P}/{cid}/bahn/4/bearbeiten", version="2", runs=json.dumps([run(p=[[1, 1, 1], [9, 1300, 1]])]))
+    admin.get(P + "/import/1", 404)
+
+
+def test_import_bad_files(admin, sql):
+    import pypdf
+    course(admin)
+    locked = pypdf.PdfWriter(clone_from=io.BytesIO(book("red")))
+    locked.encrypt("geheim", algorithm="RC4-128")
+    buf = io.BytesIO()
+    locked.write(buf)
+    for data in (b"", b"kein PDF", image(), book("red")[:300], buf.getvalue()):
+        assert "lässt sich nicht lesen" in send_pdf(admin, data)
+    long = pypdf.PdfWriter()
+    for _ in range(61):
+        long.add_blank_page(100, 100)
+    buf = io.BytesIO()
+    long.write(buf)
+    assert "höchstens 60 Seiten" in send_pdf(admin, buf.getvalue())
+    assert "wähle die Anlage" in send_pdf(admin, book("red"), "99") and "wähle zuerst ein PDF" in admin.post(P + "/import", venue="1") and not sql("SELECT * FROM plan_imports")
+    big = book("red") + b"\0" * (21 * 1024 * 1024)                                            # mehr als ein Foto darf
+    assert "Bahnen markieren" in send_pdf(admin, big)
+    send_pdf(admin, b"%PDF" + b"\0" * (51 * 1024 * 1024), status=413)
+
+
+def test_import_rights(admin, make, browser, sql):
+    course(admin)
+    data = book("red")
+    b, uid = make("bob")
+    e, eid = make("eva")
+    b.get(P + "/import", 403)
+    send_pdf(b, data, status=403)
+    group(admin, sql, "Seher", [uid], pistenplaene="Lesen")
+    b.get(P + "/import", 403)
+    assert "PDF importieren" not in b.get(P + "/") and "PDF importieren" in admin.get(P + "/")
+    group(admin, sql, "Planer", [eid], pistenplaene="Bearbeiten")
+    send_pdf(admin, data)
+    for path in ("/import/1", "/import/1/seite/1"):                                           # ein angefangener Import gehört nur dem eigenen Konto
+        e.get(P + path, 404)
+        assert "Anmelden" in browser().get(P + path)
+    e.post(P + "/import/1", 404, areas="[[0,1,0,0,500,500]]", system="beton")
+    for path in ("/import/1/seite/0", "/import/1/seite/2", "/import/9"):
+        admin.get(P + path, 404)
+    send_pdf(admin, data)
+    send_pdf(e, data)
+    assert [r["id"] for r in sql("SELECT id FROM plan_imports ORDER BY id")] == [2, 3]          # je Konto nur der letzte
+    sql("UPDATE plan_imports SET created = now() - interval '2 days'")
+    send_pdf(e, data)
+    assert [r["id"] for r in sql("SELECT id FROM plan_imports")] == [4]

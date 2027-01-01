@@ -451,3 +451,22 @@ def test_cleanup_runs_once(app, make, sql, monkeypatch):
         [j.start() for j in jobs]
         [j.join() for j in jobs]
     assert not errors and len(sent) == 1 and sql("SELECT * FROM tenants") == []
+
+
+def test_pdf_import_stays_in_its_workspace(team, sql):
+    from test_pistenplaene import book, course, send_pdf
+    b, bid, e, eid, *_ = team
+    one = In(b, 1)
+    course(one)
+    assert "Bahnen markieren" in send_pdf(b, book("red"), path="/tenant/1/pistenplaene/import")
+    found(b, "Zweite")
+    for other in (b, In(b, 2), In(e, 1)):                                                     # anderer Arbeitsbereich, anderes Mitglied
+        status = 403 if other is b else 404                                                   # außerhalb hat Bob kein Recht am Modul
+        other.get("/pistenplaene/import/1", status)
+        other.get("/pistenplaene/import/1/seite/1", status)
+        other.post("/pistenplaene/import/1", status, system="beton", areas="[[0,1,0,0,500,500]]")
+    assert "wähle die Anlage" in send_pdf(b, book("red"), path="/tenant/2/pistenplaene/import")
+    assert "importiert" in one.post("/pistenplaene/import/1", system="beton", areas="[[0,1,0,0,500,500]]")
+    assert sql("SELECT DISTINCT tenant_id FROM courses") == sql("SELECT DISTINCT tenant_id FROM plan_images") == [{"tenant_id": 1}]
+    send_pdf(b, book("red"), path="/tenant/1/pistenplaene/import")
+    assert "sind gelöscht" in b.post("/tenants/1/loeschen", name="Team") and not sql("SELECT * FROM plan_imports")

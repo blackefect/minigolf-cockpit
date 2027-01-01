@@ -1,4 +1,5 @@
-"""Modul Pistenpläne: Ein Pistenplan (course) gehört zu einer Anlage (venue, siehe anlagen.py) und hat zu jeder Bahn den Plan. Geometrie und Prüfung: plan.py, Ausgabe als PDF: pdf.py."""
+"""Modul Pistenpläne: Ein Pistenplan (course) gehört zu einer Anlage (venue, siehe anlagen.py) und hat zu jeder Bahn den Plan. Geometrie und Prüfung: plan.py, Ausgabe als PDF: pdf.py, Einlesen: lesen.py."""
+import io
 import json
 import re
 import unicodedata
@@ -6,12 +7,13 @@ from datetime import datetime
 
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 from psycopg.types.json import Jsonb
+from werkzeug.datastructures import FileStorage
 
 from app import BERLIN, baelle, db
 from app.access import can, requires
 from app.accounts import Invalid
 from app.modus import OWN, USABLE_VENUE, editable, on_side
-from app.pistenplaene import pdf, plan
+from app.pistenplaene import lesen, pdf, plan
 
 bp = Blueprint("pistenplaene", __name__, url_prefix="/pistenplaene")
 
@@ -19,6 +21,7 @@ SYSTEMS = {"beton": "Beton", "miniaturgolf": "Miniaturgolf (Eternit)", "filz": "
 MAX_LANES = 36
 KEEP_VERSIONS = 50              # je Bahn
 MAX_UPLOAD = 20 * 1024 * 1024
+MAX_PDF = 50 * 1024 * 1024      # ein Cockpit-PDF mit 36 Fotos trägt jedes zweimal
 
 for name in ("lines", "stroke", "stroke_path", "course_map", "spots", "back_stroke"):
     bp.add_app_template_global(getattr(plan, name), "plan_" + name)
@@ -129,6 +132,10 @@ def course_pdf(cid):
     return Response(data, mimetype="application/pdf", headers={"Content-Disposition": f'attachment; filename="Pistenplan-{name}.pdf"'})
 
 
+def venue_choices():
+    return [(str(v["id"]), ", ".join(t for t in (v["name"], v["place"]) if t)) for v in db.rows(f"SELECT id, name, place FROM venues WHERE {USABLE_VENUE} ORDER BY lower(name), lower(place)")]
+
+
 @bp.route("/neu", methods=["GET", "POST"], defaults={"cid": None})
 @bp.route("/<int:cid>/bearbeiten", methods=["GET", "POST"])
 @requires("pistenplaene")
@@ -137,7 +144,7 @@ def course_edit(cid):
         abort(403)
     c = load_course(cid) if cid else {"name": "", "venue_id": request.args.get("anlage", ""), "system": "beton", "notes": "", "source": ""}
     lanes = db.rows("SELECT nr, name FROM lanes WHERE course_id = %s ORDER BY nr", (cid,))
-    venues = [(str(v["id"]), ", ".join(t for t in (v["name"], v["place"]) if t)) for v in db.rows(f"SELECT id, name, place FROM venues WHERE {USABLE_VENUE} ORDER BY lower(name), lower(place)")]
+    venues = venue_choices()
     f = request.form
     if request.method == "POST":
         try:
@@ -216,6 +223,120 @@ def course_delete(cid):
     drop_unused_images()
     flash(f"Pistenplan „{c['title']}“ gelöscht.", "ok")
     return redirect(url_for(".index"))
+
+
+# --- PDF importieren -------------------------------------------------------------------------------------
+
+def new_course(venue, system, name, count, notes="", source=""):
+    cid = db.value("INSERT INTO courses (name, venue_id, system, notes, source) VALUES (%s, %s, %s, %s, %s) RETURNING id", (name, venue, system, notes, source))
+    for nr in range(1, count + 1):
+        db.run("INSERT INTO lanes (course_id, nr, art) VALUES (%s, %s, %s)", (cid, nr, plan.standard_art(system, nr)))
+    return cid
+
+
+def take_over(venue, c):
+    """Plan aus einem Cockpit-PDF (lesen.unpack) anlegen; liefert die ID."""
+    cid = new_course(venue, c["system"], c["name"], len(c["lanes"]), c["notes"], c["source"])
+    if c["map"]:
+        db.run("UPDATE courses SET map_id = %s WHERE id = %s", (add_image(c["map"])[0], cid))
+    for b in c["lanes"]:
+        db.run("UPDATE lanes SET name = %s, art = %s, map_x = %s, map_y = %s WHERE course_id = %s AND nr = %s", (b["name"], b["art"], b["map_x"], b["map_y"], cid, b["nr"]))
+        iid, height = add_image(b["image"]) if b["image"] else (None, None)
+        height = plan.background(b["art"], height)["height"]
+        drawing, runs, target = plan.clean_drawing(b["drawing"], height), plan.clean_runs(b["runs"], height), plan.clean_runs(b["target"], height, True)
+        if iid or drawing or runs or target or b["notes"]:
+            save_lane(cid, b["nr"], b["notes"], drawing, runs, target, iid, b["art"], "aus PDF")
+    return cid
+
+
+@bp.route("/import", methods=["GET", "POST"])
+@requires("pistenplaene", "anlegen")
+def pdf_import():
+    """Ein Cockpit-PDF wird sofort zum Plan, bei jedem anderen markiert man danach die Bahnen."""
+    request.max_content_length = MAX_PDF                            # vor dem ersten Zugriff auf das Formular
+    venues, f = venue_choices(), request.form
+    if request.method == "POST":
+        try:
+            if f.get("venue") not in dict(venues):
+                raise Invalid("Bitte wähle die Anlage aus.")
+            file = request.files.get("file")
+            if not file or not file.filename:
+                raise Invalid("Bitte wähle zuerst ein PDF aus.")
+            data = file.read()
+            found = lesen.unpack(data, SYSTEMS, MAX_LANES)
+            if found:
+                with db.conn().transaction():                       # bei einem Fehler bleibt kein halber Plan
+                    cid = take_over(f["venue"], found)
+                flash("Pistenplan importiert, mit allen Läufen und Hinweisen.", "ok")
+                return redirect(url_for(".course", cid=cid))
+            heights = lesen.heights(data)
+            db.run("DELETE FROM plan_imports WHERE user_id = %s OR created < now() - interval '1 day'", (g.user["id"],))
+            iid = db.value("INSERT INTO plan_imports (user_id, venue_id, heights, file) VALUES (%s, %s, %s, %s) RETURNING id", (g.user["id"], f["venue"], heights, data))
+            return redirect(url_for(".pdf_lanes", iid=iid))
+        except Invalid as e:
+            flash(str(e), "error")
+    return render_template("pistenplaene/import.html", venues=venues, f=f)
+
+
+def load_import(iid, columns):
+    return db.row(f"SELECT {columns} FROM plan_imports p JOIN venues v ON v.id = p.venue_id WHERE p.id = %s AND p.user_id = %s AND v.id IN (SELECT id FROM venues WHERE {USABLE_VENUE})",
+                  (iid, g.user["id"])) or abort(404)
+
+
+@bp.get("/import/<int:iid>/seite/<int:nr>")
+@requires("pistenplaene", "anlegen")
+def pdf_page(iid, nr):
+    p = load_import(iid, "p.file, p.heights")
+    if not 1 <= nr <= len(p["heights"]):
+        abort(404)
+    return Response(lesen.render(p["file"], nr - 1, 1200), mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+def clean_areas(text, heights):
+    """Markierte Bahnen: {Nummer: (Seite, [x, y, Breite, Höhe])}, in Tausendsteln der Seitenbreite."""
+    out = {}
+    try:
+        for page, nr, x, y, w, h in json.loads(text or "[]"):
+            if type(page) is not int or not 0 <= page < len(heights):
+                raise ValueError
+            if type(nr) is not int or not 1 <= nr <= MAX_LANES:
+                raise Invalid(f"Die Nummer einer Bahn liegt zwischen 1 und {MAX_LANES}.")
+            if nr in out:
+                raise Invalid(f"Bahn {nr} ist zweimal markiert. Jede Nummer darf nur einmal vorkommen.")
+            x, y = plan.number(x, 0, 990), plan.number(y, 0, heights[page] - 10)
+            out[nr] = page, [x, y, plan.number(w, 10, 1000 - x), plan.number(h, 10, heights[page] - y)]
+    except plan.BROKEN:
+        abort(400)
+    if not out:
+        raise Invalid("Markiere zuerst mindestens eine Bahn.")
+    return out
+
+
+@bp.route("/import/<int:iid>", methods=["GET", "POST"])
+@requires("pistenplaene", "anlegen")
+def pdf_lanes(iid):
+    f = request.form
+    p = load_import(iid, "p.id, p.heights, p.venue_id, v.name AS venue" + (", p.file" if f else ""))
+    if request.method == "POST":
+        try:
+            name, system = " ".join(f.get("name", "").split())[:80], f.get("system")
+            if system not in SYSTEMS:
+                raise Invalid("Bitte wähle die Art der Anlage.")
+            areas = clean_areas(f.get("areas"), p["heights"])
+            with db.conn().transaction():
+                cid = new_course(p["venue_id"], system, name, max(areas))
+                for nr, (page, (x, y, w, h)) in areas.items():
+                    high = p["heights"][page]
+                    if not 1 / 4 <= w / h <= 4:
+                        raise Invalid(f"Bahn {nr} ist zu schmal oder zu breit markiert. Erlaubt ist höchstens 4:1.")
+                    image, _ = add_image(FileStorage(io.BytesIO(lesen.render(p["file"], page, 1600, (x / 1000, y / high, w / 1000, h / high))), "bahn.jpg"))
+                    save_lane(cid, nr, "", [], [], [], image, plan.standard_art(system, nr), "aus PDF")
+            db.run("DELETE FROM plan_imports WHERE id = %s", (iid,))
+            flash("Pistenplan importiert. Öffne eine Bahn, um Läufe darauf zu zeichnen.", "ok")
+            return redirect(url_for(".course", cid=cid))
+        except Invalid as e:
+            flash(str(e), "error")
+    return render_template("pistenplaene/import_lanes.html", p=p, f=f, SYSTEMS=SYSTEMS, MAX_LANES=MAX_LANES)
 
 
 # --- Eigener Lageplan: ein Bild, auf dem die Bahnnummern liegen ------------------------------------------

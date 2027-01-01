@@ -9,7 +9,7 @@ from fpdf import FPDF
 from fpdf.drawing import GraphicsContext, Transform
 from fpdf.svg import SVGObject
 
-from app.pistenplaene import plan
+from app.pistenplaene import lesen, plan
 
 HERE = Path(__file__).parent
 STATIC = HERE.parent / "static"
@@ -294,4 +294,6 @@ def build(course, lanes, images, now):
                 pdf.link(col.x, top, col.w, step - 1, links[b["nr"]])
                 col.y = top + step
             pdf.page = last
+        for name, data in lesen.pack(course, lanes, images).items():            # damit sich das PDF wieder importieren lässt
+            pdf.embed_file(bytes=data, basename=name, compress=name == lesen.PLAN)
         return bytes(pdf.output())
