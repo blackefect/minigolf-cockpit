@@ -1,9 +1,12 @@
 """Modul Ballverwaltung: alle Bälle im Besitz mit ihren Werten. Die Auswahl der Lackierungen steht in ball_finishes und lässt sich in der App ergänzen."""
+import csv
+import io
 import re
+from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 
 from app import BERLIN, db
 from app.access import can, requires
@@ -19,6 +22,12 @@ RANGES = ("bounce", "hardness", "weight")              # danach lässt sich filt
 SIZES = ("Klein", "Medium", "Groß")
 NO_SERIES = "-"                                         # steht im Filter für Bälle ohne Serie
 FIELDS = ("maker", "series", "name", *NUMBERS, "size", "finish_id", "bought")
+# CSV: Spalten der Vorlage und weitere Überschriften, die oft vorkommen; es zählt das erste Wort in Kleinbuchstaben ohne Umlaute
+COLUMNS = {"maker": "Hersteller", "series": "Serie", "name": "Ballname", "bounce": "Sprunghöhe", "hardness": "Härte", "weight": "Gewicht", "size": "Größe", "finish": "Lackierung", "bought": "Kaufdatum", "price": "Kaufpreis"}
+HEADINGS = {"hersteller": "maker", "marke": "maker", "serie": "series", "ballname": "name", "ball": "name", "name": "name", "sprunghoehe": "bounce", "sprung": "bounce", "haerte": "hardness", "shore": "hardness",
+            "gewicht": "weight", "groesse": "size", "lackierung": "finish", "lack": "finish", "oberflaeche": "finish", "kaufdatum": "bought", "kaufpreis": "price", "preis": "price"}
+SIZE_WORDS = {"klein": "Klein", "k": "Klein", "medium": "Medium", "mittel": "Medium", "m": "Medium", "groß": "Groß", "gross": "Groß", "g": "Groß"}
+MAX_ROWS = 5000
 SELECT = "SELECT b.*, f.name AS finish FROM balls b LEFT JOIN ball_finishes f ON f.id = b.finish_id"
 
 
@@ -150,6 +159,113 @@ def edit(bid):
             flash(str(e), "error")
     values = f if f else {**b, **{k: number(b[k]) for k in NUMBERS}}
     return render_template("baelle/edit.html", b=b, bid=bid, v=values, finishes=choices(), makers=known("maker"), series=known("series"), NUMBERS=NUMBERS, SIZES=[(x, x) for x in SIZES], today=datetime.now(BERLIN).date())
+
+
+def read_csv(raw):
+    """CSV aus Excel, Numbers oder LibreOffice: [(Zeilennummer, {Feld: Text})] und die Überschriften, die hier nichts bedeuten."""
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", "replace")                          # Excel unter Windows
+    text = re.sub(r"\A\s*sep=.\r?\n", "", text)
+    if not text.strip() or "\0" in text:
+        raise Invalid("Das ist keine lesbare CSV-Datei. Speichere die Tabelle als „CSV UTF-8“ und versuche es noch einmal.")
+    rows = csv.reader(io.StringIO(text, newline=""), delimiter=max(";,\t", key=text.strip().splitlines()[0].count))
+    found, head, unknown = [], None, []
+    try:
+        for row in rows:
+            row = [v.strip() for v in row]
+            if not any(row):
+                continue
+            if head is None:
+                first = [re.match(r"[a-z]*", h.lower().translate({ord("ä"): "ae", ord("ö"): "oe", ord("ü"): "ue", ord("ß"): "ss"}))[0] for h in row]
+                head, unknown = [HEADINGS.get(w) for w in first], [h for h, w in zip(row, first) if h and w not in HEADINGS]
+                twice = [COLUMNS[k] for k, n in Counter(filter(None, head)).items() if n > 1]
+                lost = [COLUMNS[k] for k in ("maker", "name") if k not in head]
+                if lost:
+                    raise Invalid(f"In der ersten Zeile fehlt die Spalte {' und '.join(lost)}.")
+                if twice:
+                    raise Invalid(f"Die Spalte {twice[0]} kommt mehrfach vor.")
+            else:
+                found.append((rows.line_num, None if any(row[len(head):]) else {k: v for k, v in zip(head, row) if k}))
+    except csv.Error:
+        raise Invalid("Die CSV-Datei ist beschädigt und lässt sich nicht lesen.") from None
+    if not found:
+        raise Invalid("Unter den Überschriften stehen keine Bälle.")
+    if len(found) > MAX_ROWS:
+        raise Invalid(f"Höchstens {MAX_ROWS} Bälle auf einmal. Teile die Datei bitte auf.")
+    return found, unknown
+
+
+def clean_row(row):
+    """Zeile der CSV-Datei wie eine Eingabe im Formular prüfen; Einheiten, deutsche Daten und Kurzformen der Größe sind erlaubt."""
+    if row is None:
+        raise Invalid("Mehr Werte als Spalten. Enthält ein Wert das Trennzeichen, gehört er in Anführungszeichen.")
+    f = {**row, **{k: re.sub(r"\s*(cm|shore|sh|g|€|eur|euro)$", "", row.get(k, ""), flags=re.IGNORECASE) for k in NUMBERS}}
+    f["size"] = SIZE_WORDS.get(row.get("size", "").lower(), row.get("size"))
+    day = re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", row.get("bought", ""))
+    if day:
+        f["bought"] = f"{day[3]}-{day[2]:0>2}-{day[1]:0>2}"
+    return clean(f)
+
+
+def import_balls(raw):
+    """Alles oder nichts. Liefert (Fehler, neue Bälle, schon vorhandene, neue Lackierungen, unbekannte Spalten)."""
+    rows, unknown = read_csv(raw)
+    db.run("LOCK TABLE balls, ball_finishes IN SHARE ROW EXCLUSIVE MODE")           # doppelt abgeschickt: der zweite Import sieht die Bälle des ersten
+    ids, added, errors, balls = {f["name"].lower(): f["id"] for f in finishes()}, {}, [], []
+    for nr, row in rows:
+        try:
+            ball = clean_row(row)
+            finish = clean_name(row["finish"], "Die Lackierung") if row.get("finish") else ""
+            if finish and finish.lower() not in ids:
+                if not can("baelle", "bearbeiten"):
+                    raise Invalid(f"Die Lackierung „{finish}“ gibt es noch nicht.")
+                added.setdefault(finish.lower(), finish)
+            balls.append((ball, finish.lower()))
+        except Invalid as e:
+            errors.append(f"Zeile {nr}: {e}")
+    if errors:
+        return errors, 0, 0, [], unknown
+    for key, name in added.items():
+        ids[key] = db.value("INSERT INTO ball_finishes (name) VALUES (%s) RETURNING id", (name,))
+    key = lambda b: tuple(b[k] for k in FIELDS)
+    there, new = Counter(map(key, db.rows("SELECT * FROM balls"))), 0
+    for ball, finish in balls:
+        ball["finish_id"] = ids.get(finish)
+        if there[key(ball)]:                                            # dieselbe Datei noch einmal verdoppelt nichts, zwei gleiche Bälle in ihr bleiben zwei
+            there[key(ball)] -= 1
+            continue
+        db.run(f"INSERT INTO balls ({', '.join(FIELDS)}) VALUES ({', '.join(f'%({k})s' for k in FIELDS)})", ball)
+        new += 1
+    return [], new, len(balls) - new, list(added.values()), unknown
+
+
+@bp.route("/import", methods=["GET", "POST"])
+@requires("baelle", "anlegen")
+def import_():
+    errors = []
+    if request.method == "POST":
+        try:
+            file = request.files.get("file")
+            if not file:
+                raise Invalid("Bitte wähle eine CSV-Datei aus.")
+            errors, new, old, added, unknown = import_balls(file.read())
+            if not errors:
+                count = lambda n: f"{n} {'Ball' if n == 1 else 'Bälle'}"
+                flash(" ".join(filter(None, (f"{count(new)} importiert." if new else "Keine neuen Bälle.", old and f"{count(old)} gab es genau so schon.", added and f"Neue Lackierungen: {', '.join(added)}.",
+                                             unknown and f"Nicht übernommene Spalten: {', '.join(unknown)[:300]}."))), "ok")
+                return redirect(url_for(".index"))
+        except Invalid as e:
+            flash(str(e), "error")
+    return render_template("baelle/import.html", errors=errors, COLUMNS=COLUMNS)
+
+
+@bp.get("/vorlage.csv")
+@requires("baelle", "anlegen")
+def template():
+    """Leere Tabelle mit den Überschriften; das BOM sagt Excel, dass es UTF-8 ist."""
+    return Response("\ufeff" + ";".join(COLUMNS.values()) + "\r\n", mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="Baelle-Vorlage.csv"'})
 
 
 @bp.post("/<int:bid>/loeschen")

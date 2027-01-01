@@ -60,6 +60,8 @@ Vorbild ist [minigolf-datenbank](https://github.com/blackefect/minigolf-datenban
 
 Alle Bälle im Besitz, ein gemeinsamer Bestand für alle mit Zugriff. Der Einstieg geht wie in einem Katalog über Hersteller und Serie zu den Bällen, die Suche filtert nach Eigenschaften. Pflicht sind Hersteller und Ballname. Beim Bearbeiten einer Bahn lassen sich Bälle in einen Lauf einfügen; dort stehen sie als Text und ändern sich später nicht mit. Die Auswahl der Lackierungen ergänzt man in der App unter Ballverwaltung → Lackierungen. Tabellen: `balls` und `ball_finishes`.
 
+**CSV-Import**: Die erste Zeile enthält die Überschriften (Vorlage in der App), Trennzeichen sind Semikolon, Komma oder Tabulator. Ist eine Zeile fehlerhaft, wird nichts übernommen und die App nennt die Zeilen. Genau gleiche Bälle, die es schon gibt, werden übersprungen; neue Lackierungen legt an, wer Bälle bearbeiten darf.
+
 ## Neues Modul
 
 1. In `app/access.py` in `MODULES` eintragen, mit einem Zeichen aus `app/templates/icons.html`.

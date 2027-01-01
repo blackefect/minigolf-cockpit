@@ -1,0 +1,8 @@
+{% extends 'base.html' %}{% block title %}Bälle importieren{% endblock %}
+{% block top %}{{ ui.crumbs([('Ballverwaltung', url_for('.index'))]) }}{{ ui.head('Bälle importieren', 'Viele Bälle auf einmal aus einer CSV-Datei, zum Beispiel aus Excel') }}{% endblock %}
+{% block content %}{% if errors %}<div class="note error" role="alert"><div><p><b>Nichts importiert.</b> Berichtige diese Zeilen und lade die Datei noch einmal hoch.</p><ul>{% for e in errors[:20] %}<li>{{ e }}</li>{% endfor %}</ul>{% if errors|length > 20 %}<p>Und {{ errors|length - 20 }} weitere.</p>{% endif %}</div></div>{% endif %}
+<form method="post" enctype="multipart/form-data" class="stack"><section class="card"><div class="form">{{ ui.field('file', 'CSV-Datei', type='file', required=true, accept='.csv,text/csv,text/plain', hint='Höchstens 1 MB. Bälle, die es genau so schon gibt, werden übersprungen.') }}</div></section>
+<div class="row">{{ ui.button('Bälle importieren') }}{{ ui.link('Abbrechen', url_for('.index')) }}</div></form>
+<section class="card"><h2>Aufbau der Datei</h2><p>In der ersten Zeile stehen die Überschriften, darunter je Zeile ein Ball. Pflicht sind Hersteller und Ballname, die Reihenfolge der Spalten ist frei.</p>
+<dl class="facts"><dt>Spalten</dt><dd>{{ COLUMNS.values()|join(', ') }}</dd><dt>Größe</dt><dd>Klein, Medium oder Groß</dd><dt>Kaufdatum</dt><dd>Zum Beispiel 09.03.2025</dd><dt>Lackierung</dt><dd>{{ 'Was es noch nicht gibt, wird angelegt' if can('baelle', 'bearbeiten') else 'Eine aus der Ballverwaltung' }}</dd></dl>
+<div class="row">{{ ui.link('Vorlage herunterladen', url_for('.template')) }}</div></section>{% endblock %}
