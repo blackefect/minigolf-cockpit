@@ -1,0 +1,215 @@
+"""Betriebsmodus: Personal Mode wie bisher, Shared Mode mit getrennten Beständen, Wechsel in beide Richtungen."""
+import io
+import json
+
+import pytest
+
+from app import modus
+from conftest import ORIGIN
+from test_app import group
+from test_ergebnisse import BA, TODAY, play, page, post, sheet, site  # noqa: F401
+from test_pistenplaene import course, image, run, save, upload
+
+MODE = "/verwaltung/betriebsmodus"
+MODULES = dict.fromkeys(("anlagen", "pistenplaene", "ergebnisse", "baelle"), "Verwalten")
+
+
+@pytest.fixture
+def two(admin, make, sql):
+    """Bob und Eva dürfen in allen Modulen alles."""
+    (b, bid), (e, eid) = make("bob"), make("eva")
+    group(admin, sql, "Alle", [bid, eid], **MODULES)
+    return b, bid, e, eid
+
+
+def switch(admin, to, **owners):
+    return admin.post(MODE, to=to, **owners)
+
+
+def counts(sql):
+    return {t: sql(f"SELECT count(*) AS n FROM {t}")[0]["n"] for t in (*modus.OWNED, "lanes", "lane_versions", "plan_images", "tournament_players")}
+
+
+def fill(b, name):
+    """Von allem etwas; liefert nichts, die IDs zählen hoch."""
+    course(b, name)
+    b.post("/baelle/neu", maker="Marke " + name, name="Ball " + name)
+    vid = b.get("/ergebnisse/neu?go=0").split(f">{name}, Bonn</option>")[0].rsplit('value="', 1)[1].split('"')[0]
+    play(b, [1, 2, 3], vid=vid, note="Notiz " + name)
+    play(b, [2, 2, 3], vid=vid, kind="neu", tournament_name="Cup " + name)
+
+
+def test_every_owned_table_is_listed(sql):
+    """Ein neues Modul ruft make_owned auf und trägt seine Tabelle in modus.OWNED ein."""
+    assert {r["t"] for r in sql("SELECT table_name AS t FROM information_schema.columns WHERE column_name = 'private' AND table_schema = 'public'")} == set(modus.OWNED)
+
+
+def test_only_admins_switch(admin, two, sql):
+    b = two[0]
+    b.get(MODE, 403)
+    b.post(MODE, 403, to="shared")
+    t = admin.get(MODE)
+    assert "Ein gemeinsamer Bestand" in t and "Jeder hat seinen eigenen Bestand" in t and "Jetzt zum Shared Mode wechseln" in t
+    assert "inzwischen geändert" in switch(admin, "personal") and "inzwischen geändert" in switch(admin, "x")
+    assert "läuft jetzt im Shared Mode" in switch(admin, "shared") and "Jetzt zum Personal Mode wechseln" in admin.get(MODE)
+    assert "nur deine eigenen Einträge" in b.get("/")
+
+
+def test_personal_mode_shares_everything(two, sql):
+    b, bid, e, _ = two
+    fill(b, "Bodendorf")
+    for path, text in (("/anlagen/", "Bodendorf"), ("/pistenplaene/", "Bodendorf"), ("/baelle/?q=", "Ball Bodendorf"), ("/ergebnisse/", "Cup Bodendorf"), ("/ergebnisse/1", "Notiz Bodendorf"), ("/ergebnisse/turniere/1", "Bob"), ("/ergebnisse/statistik", "Bob")):
+        assert text in e.get(path), path
+    assert "gespeichert" in e.post("/baelle/1/bearbeiten", maker="Neu", name="Von Eva") and "gespeichert" in e.post("/anlagen/1/bearbeiten", name="Bodendorf", place="Bonn")
+    assert "gespeichert" in save(e, 1, runs=[run()]) and "gelöscht" in e.post("/baelle/1/loeschen")
+    for t in ("venues", "courses", "rounds", "tournaments"):
+        assert [(r["owner_id"], r["private"]) for r in sql(f"SELECT DISTINCT owner_id, private FROM {t}")] == [(bid, False)], t
+
+
+def test_shared_mode_isolates(admin, two, sql):
+    b, bid, e, eid = two
+    switch(admin, "shared")
+    fill(b, "Bodendorf")
+    save(b, 1, runs=[run()], notes="Geheim")
+    upload(b, image((400, 400)), nr=2)
+    b.post("/baelle/lackierungen", name="Boblack")
+    iid, fid = sql("SELECT id FROM plan_images")[0]["id"], sql("SELECT id FROM ball_finishes WHERE name = 'Boblack'")[0]["id"]
+    before = {t: sql(f"SELECT * FROM {t} ORDER BY 1, 2") for t in counts(sql)}
+    for other in (e, admin):                                                                  # auch Administratoren sehen nichts Fremdes
+        for path in ("/anlagen/", "/pistenplaene/", "/baelle/", "/baelle/?q=", "/baelle/?q=Bodendorf", "/baelle/lackierungen", "/baelle/neu", "/ergebnisse/", f"/ergebnisse/?player={bid}", "/ergebnisse/turniere/", "/ergebnisse/statistik", "/ergebnisse/statistik?venue=1",
+                     "/ergebnisse/neu", "/pistenplaene/neu", "/ergebnisse/turniere/neu"):
+            t = other.get(path)
+            assert "Bodendorf" not in t and "Boblack" not in t and "Bob<" not in t, path
+        for path in ("/anlagen/1", "/anlagen/1/bearbeiten", "/pistenplaene/1", "/pistenplaene/1/pdf", "/pistenplaene/1/bearbeiten", "/pistenplaene/1/bahn/1", "/pistenplaene/1/bahn/1/bearbeiten", "/pistenplaene/1/bahn/1/fassungen", "/pistenplaene/1/lageplan", "/pistenplaene/1/grafiken",
+                     f"/pistenplaene/bild/{iid}", f"/pistenplaene/bild/{iid}?klein=1", "/baelle/1", "/baelle/1/bearbeiten", "/ergebnisse/1", "/ergebnisse/1/bearbeiten", "/ergebnisse/turniere/1", "/ergebnisse/turniere/1/bearbeiten", "/ergebnisse/neu?tournament=1&round=1"):
+            other.get(path, 404)
+        for path in ("/anlagen/1/bearbeiten", "/anlagen/1/loeschen", "/pistenplaene/1/bearbeiten", "/pistenplaene/1/loeschen", "/pistenplaene/1/duplizieren", "/pistenplaene/1/lageplan", "/pistenplaene/1/lageplan/bild", "/pistenplaene/1/bahn/1/bearbeiten", "/pistenplaene/1/bahn/1/foto",
+                     "/pistenplaene/1/bahn/1/grafik", "/pistenplaene/1/bahn/1/fassungen/1", "/baelle/1/bearbeiten", "/baelle/1/loeschen", f"/baelle/lackierungen/{fid}/loeschen", "/ergebnisse/1/bearbeiten", "/ergebnisse/1/loeschen", "/ergebnisse/turniere/1/bearbeiten", "/ergebnisse/turniere/1/loeschen",
+                     "/ergebnisse/neu?tournament=1&round=1"):
+            other.post(path, 404, name="Übernahme", maker="x")
+        assert 'class="note error"' in other.get("/ergebnisse/neu?go=1&venue_id=1&system=beton&lanes=3")                    # fremde IDs in Formularen
+        assert "wähle die Anlage" in other.post("/pistenplaene/neu", venue="1", system="beton", count="18")
+        assert "Lackierung gibt es nicht" in other.post("/baelle/neu", maker="x", name="y", finish_id=str(fid))
+    assert {t: sql(f"SELECT * FROM {t} ORDER BY 1, 2") for t in before} == before
+    # Eva arbeitet unabhängig, auch mit denselben Namen; eine mitgeschickte Benutzer-ID zählt nicht
+    fill(e, "Bodendorf")
+    e.post("/baelle/neu", maker="Eva", name="Ball", owner_id=str(bid), player_id=str(bid))
+    assert "hinzugefügt" in e.post("/baelle/lackierungen", name="Boblack")
+    assert {t: [r["owner_id"] for r in sql(f"SELECT owner_id FROM {t} ORDER BY id")] for t in ("venues", "courses", "tournaments", "rounds", "balls")} \
+        == {"venues": [bid, eid], "courses": [bid, eid], "tournaments": [bid, eid], "rounds": [bid, bid, eid, eid], "balls": [bid, eid, eid]}
+    t = e.get("/ergebnisse/3")
+    assert "Platz 1 von 1" in t and "Bob" not in t
+    assert "1 Ball" in b.get("/baelle/?q=") and "gelöscht" in e.post("/baelle/2/loeschen") and "gelöscht" in e.post("/pistenplaene/2/loeschen") and len(sql("SELECT * FROM plan_images")) == 1
+
+
+def test_switching_keeps_data(admin, two, sql):
+    """Gemeinsame Einträge: Zuordnung vor dem Wechsel, danach nur der Besitzer, zurück wieder alle. Privates bleibt privat."""
+    b, bid, e, eid = two
+    fill(b, "Bodendorf")
+    sql("UPDATE balls SET owner_id = NULL")                                                   # wie vor der Migration angelegt
+    sql("UPDATE venues SET owner_id = NULL")
+    t = admin.get(MODE)
+    assert "Anlagen (1)" in t and "Bälle (1)" in t and "Turniere (" not in t
+    for bad in ({}, {"venues": str(bid)}, {"venues": str(bid), "balls": "99"}, {"venues": str(bid), "balls": "x"}):
+        assert "gehören sollen" in switch(admin, "shared", **bad)
+        assert sql("SELECT owner_id FROM venues")[0]["owner_id"] is None and "Ein gemeinsamer Bestand" in admin.get(MODE) and "Ball" in e.get("/baelle/?q=")
+    before = counts(sql)
+    assert "läuft jetzt im Shared Mode" in switch(admin, "shared", venues=str(eid), balls=str(bid)) and counts(sql) == before
+    assert "Ball Bodendorf" in b.get("/baelle/?q=") and "Ball Bodendorf" not in e.get("/baelle/?q=")
+    # Die Anlage gehört Eva, Bobs Pläne und Runden hängen daran: für ihn lesbar, für beide nicht änderbar
+    t = b.get("/anlagen/1")
+    assert "Bodendorf" in t and "Anlage bearbeiten" not in t and "Notiz Bodendorf" in b.get("/ergebnisse/1")
+    b.post("/anlagen/1/bearbeiten", 403, name="x")
+    b.post("/anlagen/1/loeschen", 403)
+    for path in ("bearbeiten", "loeschen"):
+        assert "Einträge anderer Benutzer" in e.post(f"/anlagen/1/{path}", name="Umbenannt")
+    assert sql("SELECT name FROM venues")[0]["name"] == "Bodendorf" and "Noch kein Pistenplan" in e.get("/anlagen/")
+    # Im Shared Mode: Bob ändert seinen Plan und legt einen Ball an
+    save(b, 1, runs=[run()], notes="Geheim")
+    b.post("/baelle/neu", maker="Bob", name="Privatball")
+    before = counts(sql)
+    assert "läuft jetzt im Personal Mode" in switch(admin, "personal") and counts(sql) == before
+    t = e.get("/baelle/?q=")
+    assert "Ball Bodendorf" in t and "Privatball" not in t and "Privatball" in b.get("/baelle/?q=")
+    for other in (e, admin):
+        other.get("/baelle/2", 404)
+        other.get("/pistenplaene/1", 404)
+        assert "Geheim" not in other.get("/pistenplaene/") and "Cup Bodendorf" in other.get("/ergebnisse/")
+        assert "Private Einträge" not in other.get("/konto")
+    assert "Einträge anderer Benutzer" in e.post("/anlagen/1/loeschen") or "Runden" in e.post("/anlagen/1/loeschen")
+    assert "Einträge, die sonst niemand sieht" in admin.post(f"/verwaltung/benutzer/{bid}/loeschen")
+    t = b.get("/konto")
+    assert "Pistenpläne: 1, Bälle: 1" in t
+    assert "für alle mit Zugriff sichtbar" in b.post("/konto/freigeben")
+    assert "Privatball" in e.get("/baelle/?q=") and "Geheim" in e.get("/pistenplaene/1/bahn/1") and "Private Einträge" not in b.get("/konto")
+    assert "läuft jetzt im Shared Mode" in switch(admin, "shared") and "Privatball" not in e.get("/baelle/?q=")
+    b.post("/konto/freigeben")                                                                # wirkt im Shared Mode nicht
+    assert counts(sql) == before
+
+
+def test_common_tournament_through_the_switch(admin, two, sql):
+    """Gemeinsames Turnier: Im Shared Mode sieht jeder nur sich darin, danach ist die Rangliste wieder vollständig."""
+    b, bid, e, eid = two
+    course(b)
+    play(b, [1, 2, 3], kind="neu", tournament_name="Cup")
+    play(e, [2, 2, 3], kind="1")
+    switch(admin, "shared")
+    for who, name, other in ((b, "Bob", "Eva"), (e, "Eva", "Bob")):
+        t = who.get("/ergebnisse/turniere/1")
+        assert f"<b>{name}</b>" in t and f"<b>{other}</b>" not in t
+        assert f"<b>{other}</b>" not in who.get("/ergebnisse/") and "Mitspieler" not in who.get(f"/ergebnisse/{1 if who is b else 2}")
+    e.get("/ergebnisse/1", 404)
+    assert "Turnier bearbeiten" not in e.get("/ergebnisse/turniere/1") and "jemand anderes mit 1 Runden" in play(e, [1, 1, 1], kind="1")
+    e.post("/ergebnisse/turniere/1/loeschen", 403)
+    assert "Einträge anderer Benutzer" in b.post("/ergebnisse/turniere/1/loeschen")
+    assert [r["tournament_id"] for r in sql("SELECT tournament_id FROM rounds")] == [1, 1]
+    assert "Als Runde 2 gespeichert" in play(b, [1, 1, 1], kind="1")
+    switch(admin, "personal")
+    t = admin.get("/ergebnisse/turniere/1")
+    assert "<b>Bob</b>" in t and "<b>Eva</b>" in t and sql("SELECT private FROM rounds ORDER BY id") == [{"private": False}, {"private": False}, {"private": True}]
+    assert "1 Runde<" in admin.get(f"/ergebnisse/?player={bid}") and "2 Runden" in b.get(f"/ergebnisse/?player={bid}")
+
+
+def test_same_link_in_shared_mode(admin, two, sql, site):  # noqa: F811
+    b, bid, e, eid = two
+    switch(admin, "shared")
+    for who, nr, name in ((b, 116, "Bob"), (e, 117, "Eva")):
+        who.post("/anlagen/neu", name="Helle")
+        site[f"{BA}{nr}.htm"] = page(("E", "Halver Helle Miniaturgolf", [[1, 2, 1]]), player=name)
+        assert "1 neuer Runde" in post(who, f"{BA}{nr}.htm") and "sind schon erfasst" in post(who, f"{BA}{nr}.htm")
+    assert [(t["owner_id"], t["venue_id"]) for t in sql("SELECT * FROM tournaments ORDER BY id")] == [(bid, 1), (eid, 2)]
+
+
+def test_copied_images_survive(admin, two, sql):
+    """Kopien teilen sich Bilder über Besitzer hinweg: Löschen entfernt nie das Bild des anderen."""
+    b, bid, e, eid = two
+    course(b)
+    upload(b, image((400, 400)))
+    e.post("/pistenplaene/1/duplizieren")
+    iid = sql("SELECT id FROM plan_images")[0]["id"]
+    switch(admin, "shared")
+    assert e.c.get(f"/pistenplaene/bild/{iid}").status_code == 200
+    b.post("/pistenplaene/1/loeschen")
+    assert e.c.get(f"/pistenplaene/bild/{iid}").status_code == 200 and len(sql("SELECT * FROM plan_images")) == 1
+
+
+def test_roles_still_apply(admin, make, sql):
+    b, uid = make("bob")
+    switch(admin, "shared")
+    b.get("/baelle/", 403)
+    group(admin, sql, "Leser", [uid], baelle="Lesen")
+    b.get("/baelle/")
+    b.post("/baelle/neu", 403, maker="x", name="y")
+    assert "sonst niemand" not in admin.post(f"/verwaltung/benutzer/{uid}/loeschen")           # ohne eigene Einträge wie bisher löschbar
+
+
+def test_database_is_closed_without_scope(app, two, sql):
+    """Vergisst Code Nutzer und Modus, zeigt die Datenbank nichts; Verbindungen gehen ohne beides zurück."""
+    from app import db
+    fill(two[0], "Bodendorf")
+    with app.test_request_context():
+        assert {db.value(f"SELECT count(*) FROM {t}") for t in (*modus.OWNED, "lanes", "lane_versions", "tournament_players") if t != "ball_finishes"} == {0}
+        db.scope(two[1], "personal")
+        assert db.value("SELECT count(*) FROM rounds") == 2
+        db.conn().commit()
+    assert sql("SELECT current_user AS u, current_setting('app.user', true) AS id")[0] in ({"u": "cockpit", "id": None}, {"u": "cockpit", "id": ""})

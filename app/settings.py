@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 import app.db as db
 
 DEFAULTS = {
-    "app_name": "Minigolf-Cockpit", "base_url": "",
+    "app_name": "Minigolf-Cockpit", "base_url": "", "mode": "personal",
     "registration": False, "approval": True, "default_group": None,
     "smtp_host": "", "smtp_port": 587, "smtp_security": "starttls", "smtp_user": "", "smtp_password": "",
     "mail_from": "", "mail_name": "",

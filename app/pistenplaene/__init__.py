@@ -86,8 +86,9 @@ def add_image(file):
 
 
 def drop_unused_images():
-    db.run("""DELETE FROM plan_images i WHERE NOT EXISTS (SELECT 1 FROM lanes WHERE image_id = i.id)
-              AND NOT EXISTS (SELECT 1 FROM lane_versions WHERE image_id = i.id) AND NOT EXISTS (SELECT 1 FROM courses WHERE map_id = i.id)""")
+    with db.unscoped():                                             # Kopien anderer Nutzer können dasselbe Bild zeigen
+        db.run("""DELETE FROM plan_images i WHERE NOT EXISTS (SELECT 1 FROM lanes WHERE image_id = i.id)
+                  AND NOT EXISTS (SELECT 1 FROM lane_versions WHERE image_id = i.id) AND NOT EXISTS (SELECT 1 FROM courses WHERE map_id = i.id)""")
 
 
 @bp.get("/bild/<int:iid>")

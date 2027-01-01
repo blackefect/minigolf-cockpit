@@ -11,6 +11,7 @@ from flask import Blueprint, Response, abort, flash, redirect, render_template, 
 from app import BERLIN, db
 from app.access import can, requires
 from app.accounts import Invalid, clean_name
+from app.modus import editable
 
 bp = Blueprint("baelle", __name__, url_prefix="/baelle")
 
@@ -283,7 +284,7 @@ def finish_list():
     if request.method == "POST":
         try:
             name = clean_name(request.form.get("name"))
-            if not db.value("INSERT INTO ball_finishes (name) VALUES (%s) ON CONFLICT DO NOTHING RETURNING id", (name,)):
+            if name.lower() in {x["name"].lower() for x in finishes()} or not db.value("INSERT INTO ball_finishes (name) VALUES (%s) ON CONFLICT DO NOTHING RETURNING id", (name,)):
                 raise Invalid("Diese Lackierung gibt es schon.")
             flash(f"Lackierung „{name}“ hinzugefügt.", "ok")
             return redirect(url_for(".finish_list"))
@@ -296,6 +297,8 @@ def finish_list():
 @requires("baelle", "loeschen")
 def finish_delete(fid):
     f = db.row("SELECT * FROM ball_finishes WHERE id = %s", (fid,)) or abort(404)
+    if not editable(f):
+        abort(403)
     if db.value("SELECT EXISTS (SELECT 1 FROM balls WHERE finish_id = %s)", (fid,)):
         flash("Diese Lackierung ist noch bei Bällen eingetragen. Ändere zuerst diese Bälle.", "error")
     else:

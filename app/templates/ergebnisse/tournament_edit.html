@@ -1,5 +1,5 @@
 {% extends 'ergebnisse/base.html' %}{% block title %}{{ 'Turnier bearbeiten' if tid else 'Turnier anlegen' }}{% endblock %}
-{% block top %}{{ ui.crumbs([('Ergebnismanagement', url_for('.index')), ('Turniere', url_for('.tournaments'))] + ([(t.name, url_for('.tournament', tid=tid))] if tid else [])) }}{{ ui.head('Turnier bearbeiten' if tid else 'Turnier anlegen', 'Du bist als Spieler eingetragen. Andere kommen dazu, sobald sie ihre eigene Runde erfassen.' if not tid else '') }}{% endblock %}
+{% block top %}{{ ui.crumbs([('Ergebnismanagement', url_for('.index')), ('Turniere', url_for('.tournaments'))] + ([(t.name, url_for('.tournament', tid=tid))] if tid else [])) }}{{ ui.head('Turnier bearbeiten' if tid else 'Turnier anlegen', 'Du bist als Spieler eingetragen. Andere kommen dazu, sobald sie ihre eigene Runde erfassen.' if not tid and not shared else '') }}{% endblock %}
 {% block content %}{% if not venues %}<div class="card flush">{{ no_venue() }}</div>{% else %}{% set v = f if f else t %}<form method="post" class="stack"><section class="card"><div class="form">
   {{ ui.field('name', 'Name', v.name, required=true, maxlength=80, placeholder='Zum Beispiel Vereinsmeisterschaft') }}
   {{ place_fields(v) }}

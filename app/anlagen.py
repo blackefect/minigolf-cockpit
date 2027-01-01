@@ -6,6 +6,7 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, u
 from app import db
 from app.access import can, requires
 from app.accounts import Invalid, clean_name
+from app.modus import editable
 from app.pistenplaene import plans_of
 
 bp = Blueprint("anlagen", __name__, url_prefix="/anlagen")
@@ -51,13 +52,15 @@ def edit(vid):
     if not can("anlagen", "bearbeiten" if vid else "anlegen"):
         abort(403)
     v, f = load(vid) if vid else EMPTY, request.form
+    if vid and not editable(v):
+        abort(403)
     if request.method == "POST":
         try:
             if f.get("state", "") not in ("", *STATES):
                 raise Invalid("Dieses Bundesland gibt es nicht.")
             new = {"state": f.get("state", ""), "name": clean_name(f.get("name")), "website": clean_website(f.get("website")), "notes": f.get("notes", "").replace("\r\n", "\n").strip()[:4000],
                    "place": " ".join(f.get("place", "").split())[:80], "address": " ".join(f.get("address", "").split())[:200]}
-            if db.value("SELECT id FROM venues WHERE lower(name) = lower(%s) AND lower(place) = lower(%s) AND id IS DISTINCT FROM %s", (new["name"], new["place"], vid)):
+            if any(map(editable, db.rows("SELECT * FROM venues WHERE lower(name) = lower(%s) AND lower(place) = lower(%s) AND id IS DISTINCT FROM %s", (new["name"], new["place"], vid)))):
                 raise Invalid("Diese Anlage gibt es schon. Gleiche Namen gehen nur mit verschiedenen Orten.")
             if vid:
                 db.run("UPDATE venues SET name = %(name)s, place = %(place)s, state = %(state)s, address = %(address)s, website = %(website)s, notes = %(notes)s WHERE id = %(id)s", {**new, "id": vid})
@@ -74,6 +77,8 @@ def edit(vid):
 @requires("anlagen", "loeschen")
 def delete(vid):
     v = load(vid)
+    if not editable(v):
+        abort(403)
     if db.value("SELECT EXISTS (SELECT 1 FROM courses WHERE venue_id = %s)", (vid,)):
         flash("Zu dieser Anlage gibt es noch Pistenpläne. Lösche sie zuerst oder ordne sie einer anderen Anlage zu.", "error")
         return redirect(url_for(".venue", vid=vid))

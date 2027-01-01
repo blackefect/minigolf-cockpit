@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import psycopg
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from app import access, accounts, db, mail, settings
+from app import access, accounts, db, mail, modus, settings
 from app.access import ACTIONS, MODULES, admin_only, requires
 from app.accounts import Invalid
 
@@ -204,7 +204,11 @@ def user_delete(uid):
     u = editable(uid)
     try:
         keep_an_admin(u, "löschen")
-        if db.value("SELECT EXISTS (SELECT 1 FROM rounds WHERE player_id = %(u)s UNION ALL SELECT 1 FROM tournament_players WHERE player_id = %(u)s)", {"u": uid}):
+        with db.unscoped():
+            played = db.value("SELECT EXISTS (SELECT 1 FROM rounds WHERE player_id = %(u)s UNION ALL SELECT 1 FROM tournament_players WHERE player_id = %(u)s)", {"u": uid})
+        if modus.blocks_deletion(uid):
+            raise Invalid("Diesem Konto gehören Einträge, die sonst niemand sieht. Sperre es stattdessen, dann bleibt alles erhalten.")
+        if played:
             raise Invalid("Zu diesem Konto gibt es Runden oder Turniere. Lösche sie zuerst oder sperre das Konto, dann bleiben die Ergebnisse erhalten.")
     except Invalid as e:
         flash(str(e), "error")
@@ -335,6 +339,25 @@ def general():
             flash(str(e) if isinstance(e, Invalid) else "Die Adresse der App ist ungültig.", "error")
     return render_template("admin/general.html", s={**settings.all(), "registration": False, "approval": False, **f.to_dict()} if f else settings.all(),
                            group_options=[("", "Keine (sieht zunächst nichts)")] + [(r["id"], r["name"]) for r in db.rows("SELECT * FROM groups ORDER BY lower(name)")])
+
+
+@bp.route("/betriebsmodus", methods=["GET", "POST"])
+@admin_only
+def mode():
+    f, to = request.form, "personal" if modus.shared() else "shared"
+    if request.method == "POST":
+        try:
+            if f.get("to") != to:                                           # inzwischen schon gewechselt oder zweimal abgeschickt
+                raise Invalid("Der Betriebsmodus wurde inzwischen geändert.")
+            modus.switch(to, f)
+            flash(f"Die App läuft jetzt im {modus.MODES[to]}.", "ok")
+            return redirect(url_for(".mode"))
+        except Invalid as e:
+            db.conn().rollback()                                            # keine halbe Zuordnung
+            flash(str(e), "error")
+            db.scope(g.user["id"], settings.get("mode"))
+    return render_template("admin/mode.html", f=f, to=to, mode=settings.get("mode"), MODES=modus.MODES, OWNED=modus.OWNED, open=modus.unassigned(),
+                           users=[(u["id"], u["name"]) for u in db.rows("SELECT id, name FROM users ORDER BY lower(name), id")])
 
 
 @bp.route("/e-mail", methods=["GET", "POST"])

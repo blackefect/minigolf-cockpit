@@ -1,0 +1,9 @@
+{% extends 'admin/base.html' %}{% block title %}Betriebsmodus{% endblock %}
+{% block content %}<div class="card flush"><ul class="list">{% for k, text in [('personal', 'Ein gemeinsamer Bestand. Wer ein Modul ansehen darf, sieht alle Einträge darin; was er ändern darf, regeln Gruppen und Rollen.'), ('shared', 'Jeder hat seinen eigenen Bestand. Alle nutzen die App unabhängig voneinander und sehen nur, was ihnen gehört, auch Administratoren. Gruppen und Rollen gelten weiter.')] %}<li class="item"><div><b>{{ MODES[k] }}</b><span class="muted">{{ text }}</span></div>{% if k == mode %}{{ ui.badge('Aktiv', 'good') }}{% endif %}</li>{% endfor %}</ul></div>
+<details class="confirm"{{ ' open' if f }}><summary class="btn">Zum {{ MODES[to] }} wechseln</summary><div>
+{% if to == 'shared' %}<p>Ab sofort sieht jeder nur noch seine eigenen Einträge. Nichts wird gelöscht, und der Wechsel zurück ist jederzeit möglich.</p>
+<p>Was bisher gemeinsam war, sieht nur noch der Besitzer. Anlagen und Turniere bleiben auch für die lesbar, deren eigene Pläne oder Runden daran hängen.</p>
+{% else %}<p>Was vor dem Shared Mode gemeinsam war und seither nicht geändert wurde, sehen wieder alle. Was im Shared Mode entstanden ist oder geändert wurde, bleibt privat, bis sein Besitzer es unter „Mein Konto“ freigibt.</p>{% endif %}
+<form method="post" class="form"><input type="hidden" name="to" value="{{ to }}">
+{% if to == 'shared' and open %}<p>Diese Einträge haben noch keinen Besitzer. Wem sollen sie gehören?</p>{% for t, n in open.items() %}{{ ui.select(t, '%s (%d)'|format(OWNED[t], n), [('', 'Bitte wählen')] + users, f.get(t, '')) }}{% endfor %}{% endif %}
+<div>{{ ui.button('Jetzt zum %s wechseln'|format(MODES[to])) }}</div></form></div></details>{% endblock %}

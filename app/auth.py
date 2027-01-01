@@ -3,7 +3,7 @@ import hmac
 
 from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, url_for
 
-from app import COOKIE, access, accounts, db, settings
+from app import COOKIE, access, accounts, db, modus, settings
 from app.accounts import Invalid
 
 bp = Blueprint("auth", __name__)
@@ -154,7 +154,17 @@ def account():
         except Invalid as e:
             flash(str(e), "error")
     groups = db.rows("SELECT g.name FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.user_id = %s ORDER BY lower(g.name)", (g.user["id"],))
-    return render_template("account.html", groups=groups, rights=access.rights_of(g.user))
+    return render_template("account.html", groups=groups, rights=access.rights_of(g.user), private=modus.private_entries())
+
+
+@bp.post("/konto/freigeben")
+@access.login_required
+def release():
+    """Eigene Einträge aus dem Shared Mode für alle sichtbar machen, nur im Personal Mode."""
+    if not modus.shared():
+        modus.release()
+        flash("Deine Einträge sind jetzt für alle mit Zugriff sichtbar.", "ok")
+    return redirect(url_for(".account"))
 
 
 @bp.post("/konto/passwort")

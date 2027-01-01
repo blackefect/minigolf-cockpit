@@ -62,11 +62,24 @@ Alle Bälle im Besitz, ein gemeinsamer Bestand für alle mit Zugriff. Der Einsti
 
 **CSV-Import**: Die erste Zeile enthält die Überschriften (Vorlage in der App), Trennzeichen sind Semikolon, Komma oder Tabulator. Ist eine Zeile fehlerhaft, wird nichts übernommen und die App nennt die Zeilen. Genau gleiche Bälle, die es schon gibt, werden übersprungen; neue Lackierungen legt an, wer Bälle bearbeiten darf.
 
+## Betriebsmodus
+
+Administratoren wählen unter Verwaltung → Betriebsmodus zwischen zwei Modi (Einstellung `mode`, Code in `app/modus.py`):
+
+- **Personal Mode** (Standard): ein gemeinsamer Bestand, Zugriff regeln Gruppen und Rollen.
+- **Shared Mode**: Jeder sieht und ändert nur seine eigenen Einträge, auch Administratoren. Gruppen und Rollen gelten zusätzlich.
+
+Die Trennung setzt PostgreSQL mit Row Level Security durch (`015_betriebsmodus.sql`). Anfragen laufen als Rolle `cockpit_app`; `db.scope()` nennt der Datenbank den angemeldeten Nutzer und den Modus, ohne beides ist nichts sichtbar. Jede Tabelle mit Besitzer hat `owner_id` und `private`, beides füllt die Datenbank selbst.
+
+- **Zum Shared Mode**: Einträge ohne Besitzer (vor der Migration angelegt oder von gelöschten Konten) ordnet der Administrator vorher zu. Anlagen und Turniere anderer bleiben lesbar, solange eigene Einträge daran hängen; dann ändert sie niemand.
+- **Zurück**: Was im Shared Mode entstanden ist oder geändert wurde, trägt `private` und bleibt beim Besitzer, bis er es unter „Mein Konto“ freigibt.
+- Lackierungen ohne Besitzer sind die gemeinsame Auswahl für alle.
+
 ## Neues Modul
 
 1. In `app/access.py` in `MODULES` eintragen, mit einem Zeichen aus `app/templates/icons.html`.
 2. Datei nach dem Muster von `app/pistenplaene/__init__.py` anlegen, jede Seite mit `@requires("modul", "aktion")` schützen und in `app/__init__.py` registrieren.
-3. Tabellen in eine neue Datei `app/migrations/NNN_name.sql`. Vorhandene Dateien nie ändern.
+3. Tabellen in eine neue Datei `app/migrations/NNN_name.sql`. Vorhandene Dateien nie ändern. Gehören die Zeilen einem Nutzer: dort `CALL make_owned('tabelle')` und die Tabelle in `OWNED` (`app/modus.py`) eintragen, Abfragen bleiben ohne Benutzerfilter. Abhängige Tabellen bekommen eine Policy wie `lanes`.
 4. Seiten aus den Bausteinen bauen: `docs/DESIGN.md`.
 
 ## Tests

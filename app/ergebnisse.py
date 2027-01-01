@@ -8,6 +8,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from app import BERLIN, arena, db
 from app.access import can, requires
 from app.accounts import Invalid, clean_name
+from app.modus import editable
 from app.pistenplaene import MAX_LANES, SYSTEMS, named
 
 bp = Blueprint("ergebnisse", __name__, url_prefix="/ergebnisse")
@@ -122,6 +123,14 @@ def join(tid):
     db.run("INSERT INTO tournament_players (tournament_id, player_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (tid, g.user["id"]))
 
 
+def grow(t, rounds, end):
+    """Kommen Runden oder Tage dazu, wächst das Turnier mit. Ein fremdes (Shared Mode) bleibt, wie es ist."""
+    if editable(t):
+        db.run("UPDATE tournaments SET rounds = greatest(rounds, %s), end_on = greatest(end_on, %s) WHERE id = %s", (rounds, end, t["id"]))
+    elif rounds > t["rounds"]:
+        raise Invalid(f"Das Turnier „{t['name']}“ hat jemand anderes mit {t['rounds']} Runden angelegt. Lege für weitere Runden ein eigenes an.")
+
+
 def join_tournament(t, vid, system, lanes, day):
     """Meine nächste freie Runde im Turnier: (Turnier, Runde). Ein neues wird für diesen Tag angelegt, außer jemand war schneller."""
     tid = t["id"]
@@ -134,7 +143,7 @@ def join_tournament(t, vid, system, lanes, day):
     turn = min(missing(t), default=t["rounds"] + 1)
     if turn > MAX_ROUNDS:
         raise Invalid(f"Ein Turnier hat höchstens {MAX_ROUNDS} Runden.")
-    db.run("UPDATE tournaments SET rounds = greatest(rounds, %s) WHERE id = %s", (turn, tid))
+    grow(t, turn, t["end_on"])
     return tid, turn
 
 
@@ -322,6 +331,8 @@ def tournament_edit(tid):
     if not can("ergebnisse", "bearbeiten" if tid else "anlegen"):
         abort(403)
     t = load_tournament(tid) if tid else {"name": "", "venue_id": "", "system": "", "lanes": 18, "start_on": today(), "end_on": "", "rounds": 3, "note": "", "results": []}
+    if tid and not editable(t):
+        abort(403)
     f = request.form
     if request.method == "POST":
         try:
@@ -368,6 +379,8 @@ def check_results(t, new):
 def tournament_delete(tid):
     """Die Runden bleiben als Turnierrunden ohne Turnier erhalten."""
     t = load_tournament(tid)
+    if not editable(t):
+        abort(403)
     db.run("UPDATE rounds SET tournament_id = NULL, tournament_round = NULL WHERE tournament_id = %s", (tid,))
     db.run("DELETE FROM tournaments WHERE id = %s", (tid,))
     flash(f"Turnier „{t['name']}“ gelöscht.", "ok")
@@ -404,7 +417,9 @@ def save_result(page, part, vid, system):
         raise Invalid(f"Das Turnier „{t['name']}“ gibt es hier schon mit {t['lanes']} Bahnen, auf der Ergebnisseite sind es {part['lanes']}.")
     if t:
         tid, vid, system = t["id"], t["venue_id"], t["system"]
-        db.run("UPDATE tournaments SET source = %(source)s, source_place = %(place)s, rounds = greatest(rounds, %(rounds)s), end_on = greatest(end_on, %(end)s) WHERE id = %(id)s", {**new, "id": tid})
+        grow(t, new["rounds"], new["end"])
+        if editable(t):
+            db.run("UPDATE tournaments SET source = %(source)s, source_place = %(place)s WHERE id = %(id)s", {**new, "id": tid})
     else:
         tid = db.value("""INSERT INTO tournaments (name, venue_id, system, lanes, start_on, end_on, rounds, source, source_place)
                           VALUES (%(name)s, %(venue)s, %(system)s, %(lanes)s, %(start)s, %(end)s, %(rounds)s, %(source)s, %(place)s) RETURNING id""", new)

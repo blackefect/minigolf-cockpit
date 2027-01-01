@@ -3,10 +3,11 @@ import os
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from flask import Flask, abort, g, redirect, render_template, request, url_for
+import psycopg
+from flask import Flask, abort, flash, g, redirect, render_template, request, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from app import access, accounts, db, settings
+from app import access, accounts, db, modus, settings
 
 COOKIE = "cockpit"
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -35,6 +36,7 @@ def create_app():
             return redirect(url_for("auth.setup"))
         if g.user and g.user["must_change"] and request.endpoint not in ("auth.account", "auth.change_password", "auth.logout"):
             return redirect(url_for("auth.account"))
+        db.scope(g.user and g.user["id"], settings.get("mode"))
         return None
 
     @app.after_request
@@ -51,7 +53,7 @@ def create_app():
     def context():
         s = settings.all()
         waiting = access.can("benutzer") and db.value("SELECT count(*) FROM users WHERE status = 'waiting'")
-        return {"app_name": s["app_name"], "user": g.get("user"), "can": access.can, "MODULES": access.MODULES, "ACTIONS": access.ACTIONS,
+        return {"app_name": s["app_name"], "user": g.get("user"), "can": access.can, "shared": modus.shared(), "editable": modus.editable, "MODULES": access.MODULES, "ACTIONS": access.ACTIONS,
                 "STATUS": accounts.STATUS, "ORIGIN": accounts.ORIGIN, "MIN_PASSWORD": accounts.MIN_PASSWORD, "waiting": waiting or 0,
                 "registration_open": settings.registration_open(), "mail_ready": settings.mail_ready()}
 
@@ -69,6 +71,13 @@ def create_app():
         g.setdefault("user", None)
         title, text = ERRORS.get(code, ERRORS[500])
         return render_template("error.html", title=title, text=text), code
+
+    @app.errorhandler(psycopg.errors.ForeignKeyViolation)
+    def in_use(e):
+        """Etwas hängt noch daran, das der Nutzer nicht sieht; was er sieht, melden die Module vorher selbst."""
+        g.db.rollback()
+        flash("Das geht nicht, weil Einträge anderer Benutzer daran hängen.", "error")
+        return redirect(request.referrer or url_for("home"))
 
     @app.get("/healthz")
     def healthz():

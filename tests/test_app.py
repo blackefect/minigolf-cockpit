@@ -131,7 +131,7 @@ def test_user_manager_cannot_gain_rights(admin, make, sql):
     _, other = make("cara")
     group(admin, sql, "Büro", [uid], benutzer="Verwalten")
     me = sql("SELECT id FROM users WHERE username = 'ada'")[0]["id"]
-    for path in ("gruppen", "gruppen/neu", "rollen", "rollen/neu", "einstellungen", "e-mail", "design"):
+    for path in ("gruppen", "gruppen/neu", "rollen", "rollen/neu", "einstellungen", "betriebsmodus", "e-mail", "design"):
         b.get("/verwaltung/" + path, 403)
         b.post("/verwaltung/" + path, 403 if path not in ("gruppen", "rollen", "design") else 405, name="x")
     for path, data in ((f"{me}", {"name": "X", "username": "ada"}), (f"{me}/passwort", {"password": "uebernommen-1"}), (f"{me}/status", {"to": "locked"}), (f"{me}/loeschen", {})):
@@ -241,7 +241,7 @@ def test_settings_validation(admin):
 
 def test_all_pages(admin, sql):
     for p in ("", "konto", "anlagen/", "anlagen/neu", "pistenplaene/", "pistenplaene/neu", "baelle/", "baelle/neu", "baelle/import", "baelle/lackierungen", "ergebnisse/", "ergebnisse/neu", "ergebnisse/turniere/", "ergebnisse/turniere/neu", "ergebnisse/statistik", *(f"verwaltung/{x}" for x in ("", "benutzer", "benutzer?q=%25&status=active", "benutzer/neu", "benutzer/neu?art=email", "benutzer/1",
-              "gruppen", "gruppen/neu", f"gruppen/{gid(sql)}", "rollen", "rollen/neu", "rollen/1", "einstellungen", "e-mail", "design"))):
+              "gruppen", "gruppen/neu", f"gruppen/{gid(sql)}", "rollen", "rollen/neu", "rollen/1", "einstellungen", "betriebsmodus", "e-mail", "design"))):
         admin.get("/" + p)
     for p in ("gibt-es-nicht", "verwaltung/benutzer/99", "verwaltung/gruppen/99", "verwaltung/rollen/99"):
         admin.get("/" + p, 404)
