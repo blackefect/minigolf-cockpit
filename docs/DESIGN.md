@@ -1,6 +1,6 @@
 # Design
 
-Alle Bausteine zeigt die App unter Verwaltung → Design.
+Alle Bausteine zeigt die App unter Administration → Design.
 
 - **Werte** (Farben, Abstände, Größen) stehen nur am Anfang von `app/static/app.css`. Farben immer als Paar für hell und dunkel.
 - **Bausteine** stehen in `app/templates/ui.html`: `head`, `crumbs`, `field`, `select`, `choice`, `dot`, `check`, `score`, `scorecard`, `icon`, `button`, `link`, `badge`, `status`, `confirm`. Seiten schreiben keine eigenen Felder oder Knöpfe und kein `style=`.

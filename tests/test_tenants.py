@@ -56,7 +56,7 @@ def members(sql, tid=1):
 
 def test_every_table_with_tenant_is_deleted(sql):
     have = {r["t"] for r in sql("SELECT table_name AS t FROM information_schema.columns WHERE column_name = 'tenant_id' AND table_schema = 'public'")}
-    assert have == {*modus.OWNED, "plan_images", "tenant_members", "tenant_invites"}
+    assert have == {*modus.OWNED, "plan_images", "tenant_members", "tenant_invites", "events", "notices"}
 
 
 def test_manage(admin, make, sql):

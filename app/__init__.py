@@ -26,7 +26,7 @@ def serve():
 
 
 def create_app():
-    from app import admin, anlagen, auth, baelle, ergebnisse, pistenplaene, tenants
+    from app import admin, anlagen, auth, baelle, ergebnisse, inbox, pistenplaene, tenants, termine
     app = Flask(__name__)
     app.config.update(SECRET_KEY=os.environ["SECRET_KEY"], SETUP_CODE=os.environ["SETUP_CODE"], MAX_CONTENT_LENGTH=1024 * 1024,
                       SESSION_COOKIE_NAME="cockpit_msg", SESSION_COOKIE_SAMESITE="Lax")       # Flask-Sitzung nur für kurze Meldungen
@@ -67,7 +67,7 @@ def create_app():
         waiting = access.can("benutzer") and db.value("SELECT count(*) FROM users WHERE status = 'waiting'")
         return {"app_name": s["app_name"], "user": g.get("user"), "can": access.can, "shared": modus.shared(), "editable": modus.editable, "from_other": modus.from_other, "shared_with": modus.shared_with, "side": modus.side(), "side_of": modus.side_of, "MODULES": access.MODULES, "ACTIONS": access.ACTIONS,
                 "STATUS": accounts.STATUS, "ORIGIN": accounts.ORIGIN, "MIN_PASSWORD": accounts.MIN_PASSWORD, "waiting": waiting or 0,
-                "tenant": g.get("tenant"), "settings_mode": s["mode"], "workspaces": tenants.overview() if g.get("user") else {}, "workspace_home": tenants.home, "copy_targets": tenants.targets, "COPIES": tenants.kopieren.KINDS,
+                "tenant": g.get("tenant"), "settings_mode": s["mode"], "workspaces": tenants.overview() if g.get("user") else {}, "inbox_open": inbox.open_items() if g.get("user") else {}, "workspace_home": tenants.home, "copy_targets": tenants.targets, "COPIES": tenants.kopieren.KINDS,
                 "registration_open": settings.registration_open(), "mail_ready": settings.mail_ready()}
 
     app.jinja_env.globals.update(STATUS_NAMES=accounts.STATUS, ACTION_NAMES=access.ACTIONS, MODULE_NAMES={k: m.name for k, m in access.MODULES.items()})
@@ -102,7 +102,7 @@ def create_app():
     def home():
         return tenants.remember() or render_template("home.html", visible=[m for m in access.MODULES if access.can(m)])
 
-    for m in (auth, tenants, admin, anlagen, pistenplaene, ergebnisse, baelle):
+    for m in (auth, tenants, inbox, admin, anlagen, pistenplaene, ergebnisse, baelle, termine):
         app.register_blueprint(m.bp)
     return app
 

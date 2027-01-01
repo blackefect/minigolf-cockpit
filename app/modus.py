@@ -1,9 +1,9 @@
 """Betriebsmodus der ganzen App und Freigaben zwischen Konten. Wer was sieht, setzt die Datenbank durch (migrations/015_betriebsmodus.sql, 016_freigaben.sql, 017_einzelfreigaben.sql, db.py)."""
 from contextlib import contextmanager
 
-from flask import abort, g, request
+from flask import abort, g, request, url_for
 
-from app import db, settings
+from app import db, inbox, settings
 from app.access import MODULES, can
 from app.accounts import Invalid
 
@@ -113,6 +113,7 @@ def share(ident, modules):
     unshare(other["id"])
     for m in modules:
         db.run("INSERT INTO shares (owner_id, user_id, module) VALUES (%s, %s, %s)", (g.user["id"], other["id"], m))
+    inbox.tell([other["id"]], f"{g.user['name']} teilt mit dir: {', '.join(MODULES[m].name for m in modules)}.", url_for(MODULES[modules[0]].endpoint, geteilt=1), f"teilt:{g.user['id']}")
     return other["name"]
 
 
@@ -142,6 +143,9 @@ def own_item(kind, iid):
 def share_item(column, iid, ident):
     other = recipient(ident)
     db.run(f"INSERT INTO item_shares (user_id, {column}) VALUES (%s, %s) ON CONFLICT DO NOTHING", (other["id"], iid))
+    page, key = next(i[3:] for i in ITEMS.values() if i[0] == column)
+    what = "einen Pistenplan" if column == "course_id" else "eine Runde"
+    inbox.tell([other["id"]], f"{g.user['name']} teilt {what} mit dir.", url_for(page, **{key: iid}), f"teilt:{column}:{iid}")
     return other["name"]
 
 

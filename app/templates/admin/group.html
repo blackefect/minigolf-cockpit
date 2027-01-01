@@ -1,6 +1,6 @@
 {% extends 'admin/base.html' %}{% block title %}{{ group.name or 'Gruppe anlegen' }}{% endblock %}
 {% block content %}<div class="head"><h2>{{ group.name or 'Gruppe anlegen' }}</h2></div><form method="post" class="stack">
-<div class="cols"><section class="card"><h2>Rolle je Modul</h2><div class="form">{% for m in MODULES.values() %}{{ ui.select('role_' ~ m.key, m.name, [('', 'Kein Zugriff')] + role_options, chosen.get(m.key, ''), m.description) }}{% endfor %}</div></section>
+<div class="cols"><section class="card"><h2>Rolle je Modul</h2><div class="form">{% for m in MODULES.values() if not m.tenant_only %}{{ ui.select('role_' ~ m.key, m.name, [('', 'Kein Zugriff')] + role_options, chosen.get(m.key, ''), m.description) }}{% endfor %}</div></section>
 <section class="card"><h2>Angaben</h2>{{ ui.field('name', 'Name', f.name if f else group.name, required=true, maxlength=60) }}{{ ui.field('description', 'Beschreibung', f.description if f else group.description, rows=2, maxlength=300) }}{% if is_default %}<p class="muted small">Wer sich selbst registriert, kommt automatisch in diese Gruppe.</p>{% endif %}</section></div>
 <section class="card"><fieldset><legend>Mitglieder</legend><div class="checks">{% for u in users %}{{ ui.check('members', u.name, u.id in members, u.id, u.username or u.email) }}{% endfor %}</div></fieldset></section>
 <div class="row">{{ ui.button('Gruppe speichern') }}{{ ui.link('Abbrechen', url_for('admin.groups')) }}</div></form>

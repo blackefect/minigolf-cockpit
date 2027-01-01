@@ -1,0 +1,3 @@
+{# Zusagen, Vielleicht, Absagen: die gegebene Antwort ist hervorgehoben #}
+{% import 'ui.html' as ui %}{% macro answers(e, action) %}{% if e.open %}<form method="post" class="row answers" action="{{ action }}">{% if caller %}{{ caller() }}{% endif %}{% for k, label in ANSWERS.items() %}{{ ui.button(REPLIED[k] if e.answer == k else label, 'chosen' if e.answer == k else '', name='answer', value=k, **{'aria-pressed': 'true' if e.answer == k else 'false', 'aria-label': '%s: %s'|format(e.title, label)}) }}{% endfor %}</form>
+{% else %}<span class="muted small">{{ 'Abgesagt' if e.cancelled else REPLIED[e.answer] if e.answer else 'Keine Antwort' }}</span>{% endif %}{% endmacro %}

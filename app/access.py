@@ -2,7 +2,7 @@
 
 Ein neues Modul trägt sich hier in MODULES ein und schützt seine Seiten mit @requires("schluessel", "aktion").
 Danach lässt es sich ohne weitere Arbeit in jeder Gruppe mit einer Rolle belegen, und die Navigation zeigt es nur, wer es ansehen darf.
-Rechte aus mehreren Gruppen addieren sich. Administratoren dürfen immer alles. In einem Tenant gelten die Gruppen nicht: Dort dürfen Mitglieder in jedem Modul alles.
+Rechte aus mehreren Gruppen addieren sich. Administratoren dürfen immer alles. In einem Tenant gelten die Gruppen nicht: Dort dürfen Mitglieder in jedem Modul alles, das der Tenant nicht ausgeschaltet hat.
 """
 from dataclasses import dataclass
 from functools import wraps
@@ -22,7 +22,8 @@ class Module:
     endpoint: str
     icon: str                   # aus templates/icons.html
     short: str = ""             # für die schmale Navigation am Handy, sonst der Name
-    admin: bool = False         # erscheint unter „Verwaltung“ statt in der Hauptnavigation
+    admin: bool = False         # erscheint unter „Administration“ statt in der Hauptnavigation
+    tenant_only: bool = False   # gibt es nur in Tenants, deshalb nicht für Gruppen
 
 
 MODULES = {m.key: m for m in (
@@ -30,6 +31,7 @@ MODULES = {m.key: m for m in (
     Module("pistenplaene", "Pistenpläne", "Zu jeder Anlage die Bahnen mit ihren Läufen", "pistenplaene.index", "route"),
     Module("ergebnisse", "Ergebnismanagement", "Runden und Turniere erfassen und auswerten", "ergebnisse.index", "clipboard-list", "Ergebnisse"),
     Module("baelle", "Ballverwaltung", "Alle Bälle im Besitz mit ihren Werten", "baelle.index", "circle-dot", "Bälle"),
+    Module("termine", "Termine", "Trainingstage und Turniere planen, Anwesenheit abfragen", "termine.index", "calendar-days", tenant_only=True),
     Module("benutzer", "Benutzerverwaltung", "Konten anlegen, freischalten und sperren (ohne Administratoren)", "admin.users", "settings-2", admin=True),
 )}
 
@@ -37,7 +39,7 @@ MODULES = {m.key: m for m in (
 def rights_of(user):
     """{Modul: Aktionen} eines Kontos."""
     if user["is_admin"]:
-        return {m: set(ACTIONS) for m in MODULES}
+        return {k: set(ACTIONS) for k, m in MODULES.items() if not m.tenant_only}
     out = {}
     for r in db.rows("""SELECT gr.module, r.actions FROM group_members m JOIN group_roles gr USING (group_id)
                         JOIN roles r ON r.id = gr.role_id WHERE m.user_id = %s""", (user["id"],)):
@@ -50,7 +52,7 @@ def can(module, action="ansehen"):
     if not g.get("user"):
         return False
     if g.get("tenant") and module in MODULES and not MODULES[module].admin:
-        return True
+        return module not in g.tenant["modules_off"]
     if "rights" not in g:
         g.rights = rights_of(g.user)
     return action in g.rights.get(module, ())

@@ -18,11 +18,11 @@ Dann `http://<server>:8080` öffnen und das Administratorkonto anlegen. Aktualis
 
 | Art | Entsteht durch | Passwort |
 |---|---|---|
-| Lokal | Verwaltung → Konto anlegen | Startpasswort, beim ersten Anmelden zu ändern |
-| Eingeladen | Verwaltung → Per E-Mail einladen | setzt die Person über den Link |
+| Lokal | Administration → Konto anlegen | Startpasswort, beim ersten Anmelden zu ändern |
+| Eingeladen | Administration → Per E-Mail einladen | setzt die Person über den Link |
 | Registriert | Seite „Registrieren“, wenn erlaubt | setzt die Person über den Link; danach auf Wunsch Freischaltung |
 
-Einladung, Registrierung und „Passwort vergessen“ brauchen den E-Mail-Versand: Verwaltung → E-Mail. Dort steht auch das Protokoll der letzten Test-E-Mail (Gespräch mit dem Mailserver, ohne Zugangsdaten).
+Einladung, Registrierung und „Passwort vergessen“ brauchen den E-Mail-Versand: Administration → E-Mail. Dort steht auch das Protokoll der letzten Test-E-Mail (Gespräch mit dem Mailserver, ohne Zugangsdaten).
 
 ## Rechte
 
@@ -65,7 +65,7 @@ Alle Bälle im Besitz, ein gemeinsamer Bestand für alle mit Zugriff. Der Einsti
 
 ## Betriebsmodus
 
-Administratoren wählen unter Verwaltung → Betriebsmodus zwischen zwei Modi (Einstellung `mode`, Code in `app/modus.py`):
+Administratoren wählen unter Administration → Betriebsmodus zwischen zwei Modi (Einstellung `mode`, Code in `app/modus.py`):
 
 - **Personal Mode** (Standard): ein gemeinsamer Bestand, Zugriff regeln Gruppen und Rollen.
 - **Shared Mode**: Jeder sieht und ändert nur seine eigenen Einträge, auch Administratoren. Gruppen und Rollen gelten zusätzlich.
@@ -87,6 +87,22 @@ Ein Tenant ist ein eigener Arbeitsbereich neben dem bisherigen Bestand, zum Beis
 - **Einladungen** gehen an bestehende Konten, gelten 14 Tage und erscheinen in der App, bei eingerichtetem Versand auch per E-Mail. Der Link ist signiert und gilt nur für das eingeladene Konto.
 - **Kopieren**: „In Tenant kopieren“ auf der Seite von Anlage, Pistenplan, Ball, Turnier und Runde (`app/kopieren.py`). Die Kopie ist unabhängig, auch ihre Bilder. Anlage, Lackierung und Turnier finden sich dort am Namen wieder oder kommen mit, ohne ihre Notizen. Runden nur die eigenen, und nur was man selbst ändern dürfte.
 - **Bereinigung**: Hat ein Tenant höchstens ein Mitglied, fragt die App nach 30 Tagen, ob er noch gebraucht wird, und löscht ihn 30 Tage später ohne Antwort. „Behalten“ und jeder Wechsel auf höchstens ein Mitglied beginnen die Frist neu, ein zweites Mitglied hebt sie auf. Ohne Mitglieder wird der Ersteller gefragt; behält er, ist er wieder dabei. Wird der Ersteller entfernt, geht diese Aufgabe an den Admin über, der ihn entfernt hat. Ein Hintergrundprozess prüft stündlich (`tenants.sweep()`, gestartet von `serve()`).
+
+- **Tenant-Verwaltung**: Seite des Tenants, für Admins in der Seitenleiste: Mitglieder, Einladungen, Angaben, Löschen und die **Module**. Ausgeschaltete stehen in `tenants.modules_off`; `can()` verneint sie dort für alle, die Daten bleiben.
+
+## Termine
+
+Trainingstage und Turniere planen und fragen, wer dabei ist. Das Modul gibt es nur in Tenants (`tenant_only` in `access.py`), denn gefragt sind deren jetzige Mitglieder. Jedes Mitglied kann Termine anlegen, ändern, absagen und löschen und für sich selbst zusagen, „vielleicht“ sagen oder absagen, mit Bemerkung. Nach „Antwort bis“ und nach dem letzten Tag nimmt ein Termin keine Antworten mehr an. Ändern sich Tag oder Beginn, beginnen die Antworten neu. Ein geplantes Turnier ist noch kein Turnier im Ergebnismanagement. Code in `app/termine.py`, Tabellen `events` und `event_replies` (`020_inbox_termine.sql`); sichtbar sind sie nach Mitgliedschaft statt nach Arbeitsbereich, damit die Inbox alle meine Tenants zeigt.
+
+## Inbox
+
+Je Konto eine, über alle Arbeitsbereiche, mit drei Reitern (`app/inbox.py`):
+
+- **Änderungen** (Tabelle `notices`): was andere in meinen Tenants an Anlagen, Pistenplänen, Turnieren, Terminen, Modulen und Mitgliedern ändern, was jemand an meinen Runden ändert und was mir jemand freigibt; dazu die Frage, ob ein Tenant noch gebraucht wird. Mehrere Änderungen an einem Eintrag bleiben eine Nachricht, bis sie gelesen ist. Ansehen heißt gelesen, nach 90 Tagen verschwinden Nachrichten.
+- **Einladungen** in Tenants.
+- **Termine**: alle kommenden aus meinen Tenants, offene Abfragen zuerst, mit Zusage und Absage an Ort und Stelle.
+
+Module melden Änderungen mit `inbox.news()` an die anderen Mitglieder des Tenants, `inbox.tell()` schreibt an bestimmte Konten.
 
 ## Neues Modul
 

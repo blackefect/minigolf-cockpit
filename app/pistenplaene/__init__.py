@@ -9,7 +9,7 @@ from flask import Blueprint, Response, abort, flash, g, redirect, render_templat
 from psycopg.types.json import Jsonb
 from werkzeug.datastructures import FileStorage
 
-from app import BERLIN, baelle, db
+from app import BERLIN, baelle, db, inbox
 from app.access import can, requires
 from app.accounts import Invalid
 from app.modus import OWN, USABLE_VENUE, editable, on_side
@@ -59,6 +59,13 @@ def plans_of(vid=None):
     return sorted(map(named, found), key=lambda c: (c["position"], c["label"].lower(), c["id"]))
 
 
+def report(cid, what="geändert"):
+    """Den anderen im Tenant melden. Mehrere Änderungen an einem Plan bleiben eine Nachricht, bis sie gelesen ist."""
+    if g.tenant:
+        c = named(db.row("SELECT c.*, v.name AS venue, v.place FROM courses c JOIN venues v ON v.id = c.venue_id WHERE c.id = %s", (cid,)))
+        inbox.news(f"hat den Pistenplan „{c['title']}“ {what}.", url_for("pistenplaene.course", cid=cid), f"plan:{cid}:{what}")
+
+
 def load_lanes(c, nr=None):
     """Bahnen samt Hintergrund (height, tee, hole, ring, file) und Abschlagfeld (field)."""
     found = db.rows("""SELECT l.*, i.height AS image_height, u.name AS changed_name FROM lanes l LEFT JOIN plan_images i ON i.id = l.image_id
@@ -72,7 +79,7 @@ def load_lane(c, nr):
     return found[0] if found else abort(404)
 
 
-def save_lane(cid, nr, notes, drawing, runs, target, image_id, art, remark="", version=None):
+def save_lane(cid, nr, notes, drawing, runs, target, image_id, art, remark="", version=None, tell=True):
     """Neuer Stand einer Bahn, zugleich eine Fassung. Mit version nur, wenn niemand schneller war; sonst False."""
     done = db.run("""UPDATE lanes SET notes = %s, drawing = %s, runs = %s, target = %s, image_id = %s, art = %s, version = version + 1, changed = now(), changed_by = %s
                      WHERE course_id = %s AND nr = %s AND (%s::text IS NULL OR version::text = %s)""",
@@ -84,6 +91,8 @@ def save_lane(cid, nr, notes, drawing, runs, target, image_id, art, remark="", v
     db.run("""DELETE FROM lane_versions WHERE course_id = %s AND nr = %s
               AND id NOT IN (SELECT id FROM lane_versions WHERE course_id = %s AND nr = %s ORDER BY id DESC LIMIT %s)""", (cid, nr, cid, nr, KEEP_VERSIONS))
     drop_unused_images()
+    if tell:
+        report(cid)
     return True
 
 
@@ -173,6 +182,7 @@ def course_edit(cid):
             for nr in range(1, count + 1):
                 if f"lane_{nr}" in f:
                     db.run("UPDATE lanes SET name = %s WHERE course_id = %s AND nr = %s", (" ".join(f[f"lane_{nr}"].split())[:60], cid, nr))
+            report(cid, "geändert" if c.get("id") else "angelegt")
             if system != c["system"] or not c.get("id"):
                 if plan.arts_of(system) and not plan.standard_art(system, 1):                     # freie Reihenfolge: gleich zur Auswahl
                     flash("Pistenplan gespeichert. Wähle jetzt die Grafiken der Bahnen.", "ok")
@@ -188,6 +198,7 @@ def course_edit(cid):
 @requires("pistenplaene", "anlegen")
 def course_copy(cid):
     new = duplicate(cid, name=f"{load_course(cid)['label'][:72]} (Kopie)")
+    report(new, "angelegt")
     if can("pistenplaene", "bearbeiten"):
         flash("Pistenplan dupliziert. Hier kannst du der Kopie einen Namen geben oder sie einer anderen Anlage zuordnen.", "ok")
         return redirect(url_for(".course_edit", cid=new))
@@ -221,6 +232,7 @@ def course_delete(cid):
     c = load_course(cid)
     db.run("DELETE FROM courses WHERE id = %s", (cid,))
     drop_unused_images()
+    inbox.news(f"hat den Pistenplan „{c['title']}“ gelöscht.")
     flash(f"Pistenplan „{c['title']}“ gelöscht.", "ok")
     return redirect(url_for(".index"))
 
@@ -245,7 +257,7 @@ def take_over(venue, c):
         height = plan.background(b["art"], height)["height"]
         drawing, runs, target = plan.clean_drawing(b["drawing"], height), plan.clean_runs(b["runs"], height), plan.clean_runs(b["target"], height, True)
         if iid or drawing or runs or target or b["notes"]:
-            save_lane(cid, b["nr"], b["notes"], drawing, runs, target, iid, b["art"], "aus PDF")
+            save_lane(cid, b["nr"], b["notes"], drawing, runs, target, iid, b["art"], "aus PDF", tell=False)
     return cid
 
 
@@ -267,6 +279,7 @@ def pdf_import():
             if found:
                 with db.conn().transaction():                       # bei einem Fehler bleibt kein halber Plan
                     cid = take_over(f["venue"], found)
+                report(cid, "angelegt")
                 flash("Pistenplan importiert, mit allen Läufen und Hinweisen.", "ok")
                 return redirect(url_for(".course", cid=cid))
             heights = lesen.heights(data)
@@ -344,8 +357,9 @@ def pdf_lanes(iid):
                     if not 1 / 4 <= w / h <= 4:
                         raise Invalid(f"Bahn {nr} ist zu schmal oder zu breit markiert. Erlaubt ist höchstens 4:1.")
                     image, _ = add_image(FileStorage(io.BytesIO(lesen.render(p["file"], page, 1600, (x / 1000, y / high, w / 1000, h / high), turns[page])), "bahn.jpg"))
-                    save_lane(cid, nr, "", [], [], [], image, plan.standard_art(system, nr), "aus PDF")
+                    save_lane(cid, nr, "", [], [], [], image, plan.standard_art(system, nr), "aus PDF", tell=False)
             db.run("DELETE FROM plan_imports WHERE id = %s", (iid,))
+            report(cid, "angelegt")
             flash("Pistenplan importiert. Öffne eine Bahn, um Läufe darauf zu zeichnen.", "ok")
             return redirect(url_for(".course", cid=cid))
         except Invalid as e:
@@ -369,6 +383,7 @@ def course_map(cid):
         for nr, (x, y) in list(places.items())[:MAX_LANES]:
             if 0 < nr <= MAX_LANES:
                 db.run("UPDATE lanes SET map_x = %s, map_y = %s WHERE course_id = %s AND nr = %s", (x, y, cid, nr))
+        report(cid)
         flash("Lageplan gespeichert.", "ok")
         return redirect(url_for(".course", cid=cid))
     lanes = load_lanes(c)
@@ -387,6 +402,7 @@ def map_image(cid):
         db.run("UPDATE courses SET map_id = %s WHERE id = %s", (iid, cid))
         db.run("UPDATE lanes SET map_x = NULL, map_y = NULL WHERE course_id = %s", (cid,))
         drop_unused_images()
+        report(cid)
         flash("Lageplan gespeichert. Tippe jetzt der Reihe nach auf die Bahnen." if iid else "Lageplan entfernt.", "ok")
     except Invalid as e:
         flash(str(e), "error")

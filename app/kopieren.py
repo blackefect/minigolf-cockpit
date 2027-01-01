@@ -71,6 +71,8 @@ KINDS = {"anlage": ("anlagen", anlagen.load, copy_venue, "anlagen.venue", "vid",
          "turnier": ("ergebnisse", ergebnisse.load_tournament, copy_tournament, "ergebnisse.tournament", "tid", "Das Turnier mit deinen eigenen Runden, ohne die der anderen. Fehlt die Anlage dort, kommt sie ohne ihre Notizen mit."),
          "runde": ("ergebnisse", ergebnisse.load_round, copy_round, "ergebnisse.round_", "rid", "Die Runde mit ihrer Notiz. Fehlen Anlage oder Turnier dort, kommen sie ohne ihre Notizen mit.")}
 
+NAMES = {"anlage": "eine Anlage", "plan": "einen Pistenplan", "ball": "einen Ball", "turnier": "ein Turnier", "runde": "eine Runde"}
+
 
 def allowed(kind, row):
     return modus.editable(row) and (kind != "runde" or ergebnisse.own(row))

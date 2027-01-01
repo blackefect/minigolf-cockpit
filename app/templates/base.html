@@ -10,11 +10,11 @@
 <a class="btn skip" href="#inhalt">Zum Inhalt</a>
 <header{% if user %} class="side"{% endif %}>
   <a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='logo.svg') }}" alt=""><span>{{ app_name }}</span></a>
-  {% if user and not user.must_change %}{% include '_workspaces.html' %}{% set here = request.blueprint %}<nav class="tabbar" aria-label="Hauptnavigation">
+  {% if user and not user.must_change %}{% include '_workspaces.html' %}{% set here = request.blueprint %}{% set inbox_count = inbox_open.values()|sum %}<nav class="tray" aria-label="Inbox"><a href="{{ url_for('inbox.index') }}" title="Inbox"{% if here == 'inbox' %} aria-current="page"{% endif %}>{{ ui.icon('inbox') }}<span>Inbox</span>{% if inbox_count %}<span class="count" title="Offen">{{ inbox_count }}</span>{% endif %}</a></nav><nav class="tabbar" aria-label="Hauptnavigation">
     {% for m in MODULES.values() if not m.admin and can(m.key) %}<a href="{{ url_for(m.endpoint) }}"{% if here == m.endpoint.split('.')[0] %} aria-current="page"{% endif %}>{{ ui.icon(m.icon) }}{% if m.short %}<span class="long">{{ m.name }}</span><span class="short">{{ m.short }}</span>{% else %}<span>{{ m.name }}</span>{% endif %}</a>{% endfor %}
-    {% if can('benutzer') %}<a href="{{ url_for('admin.index') }}"{% if here == 'admin' %} aria-current="page"{% endif %}>{{ ui.icon(MODULES.benutzer.icon) }}<span>Verwaltung</span>{% if waiting %}<span class="count" title="Konten warten auf Freischaltung">{{ waiting }}</span>{% endif %}</a>{% endif %}
+    {% if tenant and tenant.is_admin %}<a class="wide-nav" href="{{ url_for('tenants.tenant', tid=tenant.id) }}"{% if here == 'tenants' and (request.view_args or {}).tid == tenant.id %} aria-current="page"{% endif %}>{{ ui.icon('users') }}<span>Tenant-Verwaltung</span></a>{% endif %}
   </nav>{% endif %}
-  {% if user %}<nav class="me" aria-label="Konto">{% if not user.must_change %}<a href="{{ url_for('auth.account') }}" title="Mein Konto"{% if request.endpoint == 'auth.account' %} aria-current="page"{% endif %}>{{ ui.icon('circle-user') }}<span>Mein Konto</span></a>{% endif %}
+  {% if user %}<nav class="me" aria-label="Konto">{% if not user.must_change %}{% if can('benutzer') %}<a title="Administration" href="{{ url_for('admin.index') }}"{% if here == 'admin' %} aria-current="page"{% endif %}>{{ ui.icon(MODULES.benutzer.icon) }}<span>Administration</span>{% if waiting %}<span class="count" title="Konten warten auf Freischaltung">{{ waiting }}</span>{% endif %}</a>{% endif %}<a href="{{ url_for('auth.account') }}" title="Mein Konto"{% if request.endpoint == 'auth.account' %} aria-current="page"{% endif %}>{{ ui.icon('circle-user') }}<span>Mein Konto</span></a>{% endif %}
     <form method="post" action="{{ url_for('auth.logout') }}"><button title="Abmelden">{{ ui.icon('log-out') }}<span>Abmelden</span></button></form></nav>{% endif %}
 </header>
 <main id="inhalt"{% block main_attr %}{% endblock %}>

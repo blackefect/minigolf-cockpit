@@ -5,7 +5,7 @@ from itertools import groupby
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from app import BERLIN, arena, db
+from app import BERLIN, arena, db, inbox
 from app.access import can, requires
 from app.accounts import Invalid, clean_name
 from app.modus import OWN, USABLE_TOURNAMENT, USABLE_VENUE, editable, on_side, side
@@ -137,13 +137,19 @@ def grow(t, rounds, end):
         raise Invalid(f"Das Turnier „{t['name']}“ hat jemand anderes mit {t['rounds']} Runden angelegt. Lege für weitere Runden ein eigenes an.")
 
 
+def new_tournament(tid, name):
+    inbox.news(f"hat das Turnier „{name}“ angelegt.", url_for("ergebnisse.tournament", tid=tid))
+
+
 def join_tournament(t, vid, system, lanes, day, player):
     """Die nächste freie Runde des Spielers im Turnier: (Turnier, Runde). Ein neues wird für diesen Tag angelegt, außer jemand war schneller."""
     tid = t["id"]
     if not tid:
         new = (t["name"], vid, system, lanes, day)
-        tid = (db.value(f"SELECT id FROM tournaments WHERE {USABLE_TOURNAMENT} AND lower(name) = lower(%s) AND venue_id = %s AND system = %s AND lanes = %s AND %s BETWEEN start_on AND end_on ORDER BY id LIMIT 1", new)
-               or db.value("INSERT INTO tournaments (name, venue_id, system, lanes, start_on, end_on, rounds) VALUES (%s, %s, %s, %s, %s, %s, 1) RETURNING id", (*new, day)))
+        tid = db.value(f"SELECT id FROM tournaments WHERE {USABLE_TOURNAMENT} AND lower(name) = lower(%s) AND venue_id = %s AND system = %s AND lanes = %s AND %s BETWEEN start_on AND end_on ORDER BY id LIMIT 1", new)
+        if not tid:
+            tid = db.value("INSERT INTO tournaments (name, venue_id, system, lanes, start_on, end_on, rounds) VALUES (%s, %s, %s, %s, %s, %s, 1) RETURNING id", (*new, day))
+            new_tournament(tid, t["name"])
     join(tid, player)
     t = load_tournament(tid)
     turn = min(missing(t, player), default=t["rounds"] + 1)
@@ -272,6 +278,8 @@ def edit(rid):
             tid, turn = (t["id"], r["tournament_round"]) if t else join_tournament(played, r["venue_id"], r["system"], r["lanes"], day, r["player_id"]) if played else (None, None)
             db.run("UPDATE rounds SET played_on = %s, kind = %s, strokes = %s, note = %s, tournament_id = %s, tournament_round = %s WHERE id = %s",
                    (day, "turnier" if played else "training", strokes, note, tid, turn, rid))
+            if g.tenant:
+                inbox.tell([r["player_id"]], f"{g.user['name']} hat deine Runde vom {r['played_on']:%d.%m.%Y} geändert.", url_for(".round_", rid=rid), f"runde:{rid}", g.tenant["id"])
             flash("Runde gespeichert.", "ok")
             return redirect(url_for(".round_", rid=rid))
         except Invalid as e:
@@ -290,6 +298,7 @@ def delete(rid):
     if not editable(r) or not changeable(r) and not g.user["is_admin"]:
         abort(403)
     db.run("DELETE FROM rounds WHERE id = %s", (rid,))
+    inbox.tell([r["player_id"]], f"{g.user['name']} hat deine Runde vom {r['played_on']:%d.%m.%Y} gelöscht.", tenant_id=g.tenant and g.tenant["id"])
     flash(f"Runde von {r['player']} gelöscht.", "ok")
     return redirect(url_for(".tournament", tid=r["tournament_id"]) if r["tournament_id"] else url_for(".index"))
 
@@ -374,9 +383,11 @@ def tournament_edit(tid):
                 if t["start_on"] == t["end_on"] and start == end:        # eintägig bleibt eintägig: die Runden ziehen mit um
                     db.run("UPDATE rounds SET played_on = %s WHERE tournament_id = %s", (start, tid))
                 db.run("UPDATE tournaments SET name = %(name)s, venue_id = %(venue)s, system = %(system)s, lanes = %(lanes)s, start_on = %(start)s, end_on = %(end)s, rounds = %(rounds)s, note = %(note)s WHERE id = %(id)s", new)
+                inbox.news(f"hat das Turnier „{new['name']}“ geändert.", url_for(".tournament", tid=tid), f"turnier:{tid}")
             else:
                 tid = db.value("INSERT INTO tournaments (name, venue_id, system, lanes, start_on, end_on, rounds, note) VALUES (%(name)s, %(venue)s, %(system)s, %(lanes)s, %(start)s, %(end)s, %(rounds)s, %(note)s) RETURNING id", new)
                 join(tid, g.user["id"])
+                new_tournament(tid, new["name"])
             flash(f"Turnier „{new['name']}“ gespeichert.", "ok")
             return redirect(url_for(".tournament", tid=tid))
         except Invalid as e:
@@ -406,6 +417,7 @@ def tournament_delete(tid):
         abort(403)
     db.run("UPDATE rounds SET tournament_id = NULL, tournament_round = NULL WHERE tournament_id = %s", (tid,))
     db.run("DELETE FROM tournaments WHERE id = %s", (tid,))
+    inbox.news(f"hat das Turnier „{t['name']}“ gelöscht.")
     flash(f"Turnier „{t['name']}“ gelöscht.", "ok")
     return redirect(url_for(".tournaments"))
 
@@ -446,6 +458,7 @@ def save_result(page, part, vid, system):
     else:
         tid = db.value("""INSERT INTO tournaments (name, venue_id, system, lanes, start_on, end_on, rounds, source, source_place)
                           VALUES (%(name)s, %(venue)s, %(system)s, %(lanes)s, %(start)s, %(end)s, %(rounds)s, %(source)s, %(place)s) RETURNING id""", new)
+        new_tournament(tid, new["name"])
     join(tid, me)
     done, added = {r["n"] for r in db.rows("SELECT tournament_round AS n FROM rounds WHERE tournament_id = %s AND player_id = %s", (tid, me))}, 0
     for n, strokes in rounds.items():

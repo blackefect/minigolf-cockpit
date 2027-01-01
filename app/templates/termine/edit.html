@@ -1,0 +1,9 @@
+{% extends 'base.html' %}{% block title %}{{ 'Termin bearbeiten' if eid else 'Termin anlegen' }}{% endblock %}
+{% block top %}{{ ui.crumbs([('Termine', url_for('.index'))] + ([(e.title, url_for('.event', eid=eid))] if eid else [])) }}{{ ui.head('Termin bearbeiten' if eid else 'Termin anlegen') }}{% endblock %}
+{% block content %}{% set v = f if f else e %}<form method="post" class="form">{{ ui.choice('kind', 'Art', EVENT_KINDS.items(), v.kind) }}
+{{ ui.field('title', 'Titel', v.title, required=true, maxlength=80, placeholder='Zum Beispiel Training für den Ligaspieltag') }}
+<div class="names">{{ ui.field('day', 'Tag', v.day, type='date', required=true) }}{{ ui.field('last_day', 'Letzter Tag', v.last_day if f or e.last_day != e.day else '', type='date') }}{{ ui.field('starts', 'Beginn', v.starts if f or not e.starts else e.starts.strftime('%H:%M'), type='time') }}</div>
+{{ ui.field('place', 'Ort', v.place, maxlength=120, list='places', autocomplete='off') }}<datalist id="places">{% for p in places %}<option value="{{ p }}">{% endfor %}</datalist>
+{{ ui.field('reply_by', 'Antwort bis', v.reply_by, type='date', hint='Danach nimmt der Termin keine Antworten mehr an') }}
+{{ ui.field('notes', 'Notizen', v.notes, rows=3, maxlength=4000) }}
+{% if eid %}<p class="muted">Änderst du Tag oder Beginn, werden alle neu gefragt.</p>{% endif %}<div class="row">{{ ui.button('Termin speichern' if eid else 'Termin anlegen') }}{{ ui.link('Abbrechen', url_for('.event', eid=eid) if eid else url_for('.index')) }}</div></form>{% endblock %}

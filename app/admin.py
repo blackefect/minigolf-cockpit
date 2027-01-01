@@ -1,4 +1,4 @@
-"""Verwaltung: Benutzer, Gruppen, Rollen, Einstellungen, E-Mail.
+"""Administration: Benutzer, Gruppen, Rollen, Einstellungen, E-Mail.
 
 Benutzer verwalten kann auch, wer das Recht über eine Gruppe hat; Administratoren und Gruppenzugehörigkeiten sind dann tabu,
 sonst könnte man sich selbst mehr Rechte geben. Alles andere hier ist Administratoren vorbehalten.
@@ -248,7 +248,7 @@ def group(gid):
             db.run("DELETE FROM group_members WHERE group_id = %s", (new["id"],))
             db.run("INSERT INTO group_members SELECT %s, id FROM users WHERE id = ANY(%s)", (new["id"], ids("members")))
             db.run("DELETE FROM group_roles WHERE group_id = %s", (new["id"],))
-            for m in MODULES:
+            for m in (k for k, m in MODULES.items() if not m.tenant_only):
                 role = f.get("role_" + m, "")
                 if role.isdecimal() and len(role) < 10:
                     db.run("INSERT INTO group_roles SELECT %s, %s, id FROM roles WHERE id = %s", (new["id"], m, int(role)))
