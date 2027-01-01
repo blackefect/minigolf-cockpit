@@ -2,7 +2,7 @@
 
 Ein neues Modul trägt sich hier in MODULES ein und schützt seine Seiten mit @requires("schluessel", "aktion").
 Danach lässt es sich ohne weitere Arbeit in jeder Gruppe mit einer Rolle belegen, und die Navigation zeigt es nur, wer es ansehen darf.
-Rechte aus mehreren Gruppen addieren sich. Administratoren dürfen immer alles.
+Rechte aus mehreren Gruppen addieren sich. Administratoren dürfen immer alles. In einem Tenant gelten die Gruppen nicht: Dort dürfen Mitglieder in jedem Modul alles.
 """
 from dataclasses import dataclass
 from functools import wraps
@@ -49,6 +49,8 @@ def rights_of(user):
 def can(module, action="ansehen"):
     if not g.get("user"):
         return False
+    if g.get("tenant") and module in MODULES and not MODULES[module].admin:
+        return True
     if "rights" not in g:
         g.rights = rights_of(g.user)
     return action in g.rights.get(module, ())
@@ -58,7 +60,7 @@ def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if not g.user:
-            return redirect(url_for("auth.login", next=request.path if request.method == "GET" else None))
+            return redirect(url_for("auth.login", next=request.script_root + request.path if request.method == "GET" else None))
         return view(*args, **kwargs)
     return wrapped
 

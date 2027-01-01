@@ -1,0 +1,4 @@
+{% extends 'base.html' %}{% block title %}Einladung{% endblock %}
+{% block top %}{{ ui.crumbs([('Tenants', url_for('.index'))]) }}{{ ui.head('Einladung in „%s“'|format(i.name), i.description) }}{% endblock %}
+{% block content %}<p>{{ i.inviter ~ ' lädt dich in diesen Tenant ein' if i.inviter else 'Du bist in diesen Tenant eingeladen' }}. Dort teilen alle Mitglieder sämtliche Daten und können sie ändern. Deine übrigen Einträge bleiben davon getrennt. Die Einladung gilt bis {{ i.expires|datum }}.</p>
+<form method="post" class="row">{{ ui.button('Annehmen', name='answer', value='annehmen') }}{{ ui.button('Ablehnen', '', name='answer', value='ablehnen') }}</form>{% endblock %}

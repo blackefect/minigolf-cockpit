@@ -345,7 +345,7 @@ def general():
 @bp.route("/betriebsmodus", methods=["GET", "POST"])
 @admin_only
 def mode():
-    f, to = request.form, "personal" if modus.shared() else "shared"
+    f, to = request.form, "personal" if settings.get("mode") == "shared" else "shared"
     if request.method == "POST":
         try:
             if f.get("to") != to:                                           # inzwischen schon gewechselt oder zweimal abgeschickt
@@ -356,7 +356,7 @@ def mode():
         except Invalid as e:
             db.conn().rollback()                                            # keine halbe Zuordnung
             flash(str(e), "error")
-            db.scope(g.user["id"], settings.get("mode"))
+            modus.enter()
     return render_template("admin/mode.html", f=f, to=to, mode=settings.get("mode"), MODES=modus.MODES, OWNED=modus.OWNED, open=modus.unassigned(),
                            users=[(u["id"], u["name"]) for u in db.rows("SELECT id, name FROM users ORDER BY lower(name), id")])
 

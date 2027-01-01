@@ -17,12 +17,22 @@ ERRORS = {403: ("Kein Zugriff", "Für diese Seite fehlt dir die Berechtigung. Ei
           500: ("Etwas ist schiefgegangen", "Der Fehler wurde protokolliert. Versuche es bitte noch einmal.")}
 
 
+def serve():
+    """Für den Server: die App samt Hintergrundprozess."""
+    from app import tenants
+    app = create_app()
+    tenants.start(app)
+    return app
+
+
 def create_app():
+    from app import admin, anlagen, auth, baelle, ergebnisse, pistenplaene, tenants
     app = Flask(__name__)
     app.config.update(SECRET_KEY=os.environ["SECRET_KEY"], SETUP_CODE=os.environ["SETUP_CODE"], MAX_CONTENT_LENGTH=1024 * 1024,
                       SESSION_COOKIE_NAME="cockpit_msg", SESSION_COOKIE_SAMESITE="Lax")       # Flask-Sitzung nur für kurze Meldungen
     if os.environ.get("TRUST_PROXY") == "1":
         app.wsgi_app = ProxyFix(app.wsgi_app)
+    app.wsgi_app = tenants.Path(app.wsgi_app)
     db.init(app, os.environ["DATABASE_URL"])
 
     @app.before_request
@@ -31,13 +41,15 @@ def create_app():
             return None
         if request.method not in ("GET", "HEAD", "OPTIONS") and not same_origin():
             abort(403)
+        g.tenant = None
         g.user = accounts.session_user(request.cookies.get(COOKIE))
         if not g.user and request.endpoint != "auth.setup" and not db.value("SELECT EXISTS (SELECT 1 FROM users WHERE is_admin)"):
             return redirect(url_for("auth.setup"))
         if g.user and g.user["must_change"] and request.endpoint not in ("auth.account", "auth.change_password", "auth.logout"):
             return redirect(url_for("auth.account"))
-        db.scope(g.user and g.user["id"], settings.get("mode"))
-        return None
+        elsewhere = tenants.enter()
+        modus.enter()
+        return elsewhere
 
     @app.after_request
     def headers(r):
@@ -55,6 +67,7 @@ def create_app():
         waiting = access.can("benutzer") and db.value("SELECT count(*) FROM users WHERE status = 'waiting'")
         return {"app_name": s["app_name"], "user": g.get("user"), "can": access.can, "shared": modus.shared(), "editable": modus.editable, "from_other": modus.from_other, "shared_with": modus.shared_with, "side": modus.side(), "side_of": modus.side_of, "MODULES": access.MODULES, "ACTIONS": access.ACTIONS,
                 "STATUS": accounts.STATUS, "ORIGIN": accounts.ORIGIN, "MIN_PASSWORD": accounts.MIN_PASSWORD, "waiting": waiting or 0,
+                "tenant": g.get("tenant"), "settings_mode": s["mode"], "workspaces": tenants.overview() if g.get("user") else {}, "workspace_home": tenants.home, "copy_targets": tenants.targets, "COPIES": tenants.kopieren.KINDS,
                 "registration_open": settings.registration_open(), "mail_ready": settings.mail_ready()}
 
     app.jinja_env.globals.update(STATUS_NAMES=accounts.STATUS, ACTION_NAMES=access.ACTIONS, MODULE_NAMES={k: m.name for k, m in access.MODULES.items()})
@@ -87,10 +100,9 @@ def create_app():
     @app.get("/")
     @access.login_required
     def home():
-        return render_template("home.html", visible=[m for m in access.MODULES if access.can(m)])
+        return tenants.remember() or render_template("home.html", visible=[m for m in access.MODULES if access.can(m)])
 
-    from app import admin, anlagen, auth, baelle, ergebnisse, pistenplaene
-    for m in (auth, admin, anlagen, pistenplaene, ergebnisse, baelle):
+    for m in (auth, tenants, admin, anlagen, pistenplaene, ergebnisse, baelle):
         app.register_blueprint(m.bp)
     return app
 

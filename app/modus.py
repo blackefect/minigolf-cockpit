@@ -1,4 +1,6 @@
 """Betriebsmodus der ganzen App und Freigaben zwischen Konten. Wer was sieht, setzt die Datenbank durch (migrations/015_betriebsmodus.sql, 016_freigaben.sql, 017_einzelfreigaben.sql, db.py)."""
+from contextlib import contextmanager
+
 from flask import abort, g, request
 
 from app import db, settings
@@ -6,8 +8,8 @@ from app.access import MODULES, can
 from app.accounts import Invalid
 
 MODES = {"personal": "Personal Mode", "shared": "Shared Mode"}
-# Tabellen mit Besitzer (make_owned) und wie ihre Einträge heißen. Ein neues Modul trägt seine hier ein
-OWNED = {"venues": "Anlagen", "courses": "Pistenpläne", "tournaments": "Turniere", "rounds": "Runden", "balls": "Bälle", "ball_finishes": "Lackierungen"}
+# Tabellen mit Besitzer (make_owned) und wie ihre Einträge heißen. Ein neues Modul trägt seine hier ein, und zwar hinter denen, auf die es verweist
+OWNED = {"venues": "Anlagen", "courses": "Pistenpläne", "tournaments": "Turniere", "rounds": "Runden", "ball_finishes": "Lackierungen", "balls": "Bälle"}
 
 
 OWN = "app_sees(owner_id, private) IS TRUE"           # wie editable(), in SQL
@@ -17,7 +19,23 @@ USABLE_TOURNAMENT = "(app_sees(owner_id, private) OR uses_tournament(id))"
 
 
 def shared():
-    return settings.get("mode") == "shared"
+    """Gilt hier der Shared Mode? In einem Tenant nie, dort gehört alles allen Mitgliedern."""
+    return not g.get("tenant") and settings.get("mode") == "shared"
+
+
+def enter():
+    """Der Datenbank Nutzer, Modus und Arbeitsbereich dieser Anfrage nennen; nach einem Rollback noch einmal. Die Mitgliedschaft hat tenants.enter() geprüft."""
+    user, tenant = g.get("user"), g.get("tenant")
+    db.scope(user and user["id"], "shared" if shared() else "personal", tenant and tenant["id"])
+
+
+@contextmanager
+def inside(tid):
+    """In einen anderen Arbeitsbereich schreiben, ohne Zugriffsregeln: Mitgliedschaft und Quelle vorher prüfen und jede Abfrage selbst auf tenant_id einschränken."""
+    with db.conn().transaction(), db.unscoped():                # scheitert etwas, setzt das Zurückrollen auch Rolle und Arbeitsbereich zurück
+        db.scope(g.user["id"], "personal", tid)
+        yield
+        enter()
 
 
 def editable(row):
@@ -28,14 +46,14 @@ def editable(row):
 def unassigned():
     """{Tabelle: Zahl} der Einträge ohne Besitzer. Lackierungen ohne Besitzer sind die gemeinsame Auswahl."""
     with db.unscoped():
-        found = {t: db.value(f"SELECT count(*) FROM {t} WHERE owner_id IS NULL") for t in OWNED if t != "ball_finishes"}
+        found = {t: db.value(f"SELECT count(*) FROM {t} WHERE owner_id IS NULL AND tenant_id IS NULL") for t in OWNED if t != "ball_finishes"}
     return {t: n for t, n in found.items() if n}
 
 
 def blocks_deletion(uid):
     """Gehören dem Konto Einträge, die ohne es niemand mehr sähe?"""
     with db.unscoped():
-        return any(db.value(f"SELECT EXISTS (SELECT 1 FROM {t} WHERE owner_id = %s AND (private OR %s))", (uid, shared())) for t in OWNED)
+        return any(db.value(f"SELECT EXISTS (SELECT 1 FROM {t} WHERE owner_id = %s AND tenant_id IS NULL AND (private OR %s))", (uid, settings.get("mode") == "shared")) for t in OWNED)
 
 
 def switch(to, owners):
@@ -46,7 +64,7 @@ def switch(to, owners):
             for t in unassigned():
                 if not db.value("SELECT EXISTS (SELECT 1 FROM users WHERE id::text = %s)", (owners.get(t) or "",)):
                     raise Invalid(f"Bitte wähle, wem die {OWNED[t]} ohne Zuordnung gehören sollen.")
-                db.run(f"UPDATE {t} SET owner_id = %s WHERE owner_id IS NULL", (int(owners[t]),))
+                db.run(f"UPDATE {t} SET owner_id = %s WHERE owner_id IS NULL AND tenant_id IS NULL", (int(owners[t]),))
         settings.save(mode=to)
 
 
@@ -64,7 +82,7 @@ def release():
 # --- Freigaben: eigene Einträge eines Moduls für ein anderes Konto zum Lesen ---------------
 
 def shareable():
-    return {m.key: m.name for m in MODULES.values() if not m.admin and can(m.key)}
+    return {} if g.tenant else {m.key: m.name for m in MODULES.values() if not m.admin and can(m.key)}
 
 
 def shares(given=True):
@@ -78,7 +96,7 @@ def shares(given=True):
 
 def recipient(ident):
     ident = (ident or "").strip().lower()
-    other = db.row("SELECT id, name FROM users WHERE (username = %(i)s OR email = %(i)s) AND status = 'active'", {"i": ident})
+    other = db.row("SELECT id, name, email FROM users WHERE (username = %(i)s OR email = %(i)s) AND status = 'active'", {"i": ident})
     if not other:
         raise Invalid("Es gibt kein aktives Konto mit diesem Benutzernamen oder dieser E-Mail-Adresse.")
     if other["id"] == g.user["id"]:
@@ -116,7 +134,7 @@ def shared_with(kind, row):
 def own_item(kind, iid):
     """Spalte und Seite eines eigenen Eintrags; alles andere gibt es hier nicht."""
     column, table, module, page, key = ITEMS.get(kind) or abort(404)
-    if not can(module) or not db.value(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE id = %s AND owner_id = %s)", (iid, g.user["id"])):
+    if g.tenant or not can(module) or not db.value(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE id = %s AND owner_id = %s)", (iid, g.user["id"])):
         abort(404)
     return column, (page, {key: iid})
 

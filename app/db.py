@@ -1,7 +1,7 @@
 """Datenbank: eine Verbindung je Anfrage, eine Transaktion je Anfrage; Migrationen beim Start.
 
 Anfragen laufen als Rolle cockpit_app, für die die Zugriffsregeln der Tabellen gelten (migrations/015_betriebsmodus.sql). scope() nennt der Datenbank
-Nutzer und Betriebsmodus; vorher und nach einem Rollback ist in Tabellen mit Besitzer nichts sichtbar."""
+Nutzer, Betriebsmodus und Arbeitsbereich; vorher und nach einem Rollback ist in Tabellen mit Besitzer nichts sichtbar."""
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -61,8 +61,8 @@ def conn():
     return g.db
 
 
-def scope(user_id, mode):
-    run("SELECT set_config('app.user', %s, false), set_config('app.mode', %s, false)", (str(user_id or ""), mode))
+def scope(user_id, mode, tenant_id=None):
+    run("SELECT set_config('app.user', %s, false), set_config('app.mode', %s, false), set_config('app.tenant', %s, false)", (str(user_id or ""), mode, str(tenant_id or "")))
 
 
 @contextmanager
@@ -90,3 +90,10 @@ def row(sql, args=()):
 def value(sql, args=()):
     r = row(sql, args)
     return next(iter(r.values())) if r else None
+
+
+def clone(table, iid, **changed):
+    """Zeile kopieren, mit den genannten Änderungen. Besitzer und Arbeitsbereich der Kopie setzt die Datenbank wie bei jeder neuen Zeile. Liefert ihre ID."""
+    same = [r["attname"] for r in rows("SELECT attname FROM pg_attribute WHERE attrelid = %s::regclass AND attnum > 0 AND NOT attisdropped AND attname <> ALL(%s)",
+                                       (table, ["id", "owner_id", "private", "tenant_id", "created", *changed]))]
+    return value(f"INSERT INTO {table} ({', '.join([*same, *changed])}) SELECT {', '.join([*same, *('%s' for _ in changed)])} FROM {table} WHERE id = %s RETURNING id", (*changed.values(), iid))

@@ -1,0 +1,3 @@
+{# Eintrag in einen Tenant kopieren; kind und item setzt die Seite davor, kind steht in kopieren.KINDS #}
+{% set options = copy_targets(kind, item) %}{% if options %}<details class="more"><summary>In Tenant kopieren</summary><form method="post" class="card" action="{{ url_for('tenants.copy', kind=kind, iid=item.id) }}"><p class="muted">{{ COPIES[kind][5] }} Alle Mitglieder des Tenants können die Kopie sehen und ändern, das Original bleibt, wie es ist.</p>
+<div class="form">{{ ui.select('tenant', 'Ziel', ([('', 'Bitte wählen')] if options|length > 1 else []) + options) }}<div>{{ ui.button('Kopieren', '') }}</div></div></form></details>{% endif %}

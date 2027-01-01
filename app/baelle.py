@@ -21,6 +21,7 @@ NUMBERS = {"bounce": ("Sprunghöhe", "cm", 0, 100, 1), "hardness": ("Härte", "S
            "price": ("Kaufpreis", "€", 0, 99999, 2)}
 RANGES = ("bounce", "hardness", "weight")              # danach lässt sich filtern und sortieren
 SIZES = ("Klein", "Medium", "Groß")
+FINISHES = ("Lackiert", "Rohling", "Raulack", "Mattlack", "Rauer Rohling", "Extra rauer Raulack", "Speziallack")       # Startauswahl eines neuen Tenants, sonst aus migrations/008
 NO_SERIES = "-"                                         # steht im Filter für Bälle ohne Serie
 FIELDS = ("maker", "series", "name", *NUMBERS, "size", "finish_id", "bought")
 # CSV: Spalten der Vorlage und weitere Überschriften, die oft vorkommen; es zählt das erste Wort in Kleinbuchstaben ohne Umlaute

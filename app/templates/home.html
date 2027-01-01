@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% block title %}Übersicht{% endblock %}
-{% block top %}{{ ui.head('Übersicht') }}{% endblock %}
+{% block top %}{{ ui.head('Übersicht', tenant.description if tenant else '') }}{% include 'tenants/_open.html' %}{% endblock %}
 {% block content %}{% set mine = MODULES.values()|rejectattr('admin')|selectattr('key', 'in', visible)|list %}
 {% if mine %}{% if shared %}<p class="muted">Du siehst hier deine eigenen Einträge. Was andere für dich freigeben, steht im jeweiligen Modul unter „Geteilt“.</p>{% endif %}<div class="card flush"><ul class="list modules">{% for m in mine %}<li><a href="{{ url_for(m.endpoint) }}">{{ ui.icon(m.icon) }}<span><b>{{ m.name }}</b><span class="muted small">{{ m.description }}</span></span></a></li>{% endfor %}</ul></div>
 {% else %}<div class="card flush empty"><h2>Noch nichts freigegeben</h2><p class="muted">Dein Konto ist eingerichtet, gehört aber noch zu keiner Gruppe mit Rechten. Ein Administrator kann das ändern.</p></div>{% endif %}{% endblock %}

@@ -1,0 +1,4 @@
+{% extends 'base.html' %}{% block title %}Tenant anlegen{% endblock %}
+{% block top %}{{ ui.crumbs([('Tenants', url_for('.index'))]) }}{{ ui.head('Tenant anlegen') }}{% endblock %}
+{% block content %}<form method="post" class="form">{{ ui.field('name', 'Name', f.name, required=true, maxlength=60) }}{{ ui.field('description', 'Beschreibung', f.description, rows=3, maxlength=300) }}
+<div class="row">{{ ui.button('Tenant anlegen') }}{{ ui.link('Abbrechen', url_for('.index')) }}</div></form>{% endblock %}

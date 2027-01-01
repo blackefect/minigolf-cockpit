@@ -2,15 +2,15 @@
 <html lang="de">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}{% endblock %} · {{ app_name }}</title>
+<title>{% block title %}{% endblock %} · {% if tenant %}{{ tenant.name }} · {% endif %}{{ app_name }}</title>
 <link rel="icon" href="{{ url_for('static', filename='logo.svg') }}"><link rel="preload" href="{{ url_for('static', filename='fonts/geist-latin.woff2') }}" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
 <script src="{{ url_for('static', filename='ui.js') }}" type="module"></script>
 </head>
 <body class="{{ 'with-side' if user else 'guest' }}">
 <a class="btn skip" href="#inhalt">Zum Inhalt</a>
 <header{% if user %} class="side"{% endif %}>
-  <a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='logo.svg') }}" alt="">{{ app_name }}</a>
-  {% if user and not user.must_change %}{% set here = request.blueprint %}<nav class="tabbar" aria-label="Hauptnavigation">
+  <a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='logo.svg') }}" alt=""><span>{{ app_name }}</span></a>
+  {% if user and not user.must_change %}{% include '_workspaces.html' %}{% set here = request.blueprint %}<nav class="tabbar" aria-label="Hauptnavigation">
     {% for m in MODULES.values() if not m.admin and can(m.key) %}<a href="{{ url_for(m.endpoint) }}"{% if here == m.endpoint.split('.')[0] %} aria-current="page"{% endif %}>{{ ui.icon(m.icon) }}{% if m.short %}<span class="long">{{ m.name }}</span><span class="short">{{ m.short }}</span>{% else %}<span>{{ m.name }}</span>{% endif %}</a>{% endfor %}
     {% if can('benutzer') %}<a href="{{ url_for('admin.index') }}"{% if here == 'admin' %} aria-current="page"{% endif %}>{{ ui.icon(MODULES.benutzer.icon) }}<span>Verwaltung</span>{% if waiting %}<span class="count" title="Konten warten auf Freischaltung">{{ waiting }}</span>{% endif %}</a>{% endif %}
   </nav>{% endif %}

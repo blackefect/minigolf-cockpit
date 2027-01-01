@@ -3,7 +3,7 @@ import hmac
 
 from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, url_for
 
-from app import COOKIE, access, accounts, db, modus, settings
+from app import COOKIE, access, accounts, db, modus, settings, tenants
 from app.accounts import Invalid
 
 bp = Blueprint("auth", __name__)
@@ -66,7 +66,8 @@ def login():
             if u["status"] != "active":
                 raise Invalid("Dieses Konto ist gesperrt. Wende dich an einen Administrator.")
             accounts.forget_attempts(key)
-            return signed_in(u["id"], local_path(request.args.get("next")))
+            target = local_path(request.args.get("next"))
+            return signed_in(u["id"], tenants.last(u) if target == "/" else target)
         except Invalid as e:
             flash(str(e), "error")
     return render_template("login.html", f=f)
@@ -137,7 +138,7 @@ def new_password(token):
             if status == "waiting":
                 return render_template("sent.html", title="Adresse bestätigt", email=None,
                                        text="Ein Administrator schaltet dein Konto noch frei. Du bekommst dann eine E-Mail.")
-            return signed_in(u["id"], url_for("home"))
+            return signed_in(u["id"], tenants.last(u))
         except Invalid as e:
             flash(str(e), "error")
     return render_template("new_password.html", account=u)

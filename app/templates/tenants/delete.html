@@ -1,0 +1,4 @@
+{% extends 'base.html' %}{% block title %}Tenant löschen{% endblock %}
+{% block top %}{{ ui.crumbs([('Tenants', url_for('.index'))] + ([(t.name, url_for('.tenant', tid=t.id))] if t.members else [])) }}{{ ui.head('„%s“ löschen?'|format(t.name)) }}{% endblock %}
+{% block content %}<p>{% if content %}Mit dem Tenant werden endgültig gelöscht: {% for name, n in content.items() %}{{ name }} ({{ n }}){{ ', ' if not loop.last }}{% endfor %}.{% else %}Der Tenant enthält noch keine Daten.{% endif %} {% if t.members > 1 %}Alle {{ t.members }} Mitglieder verlieren den Zugriff. {% endif %}Einträge außerhalb dieses Tenants bleiben unverändert.</p>
+<form method="post" class="form">{{ ui.field('name', 'Zur Bestätigung den Namen eingeben', hint=t.name, required=true, autocomplete='off') }}<div class="row">{{ ui.button('Endgültig löschen', 'danger') }}{{ ui.link('Abbrechen', url_for('.tenant', tid=t.id) if t.members else url_for('.index')) }}</div></form>{% endblock %}

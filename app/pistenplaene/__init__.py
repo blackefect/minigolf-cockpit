@@ -180,20 +180,32 @@ def course_edit(cid):
 @bp.post("/<int:cid>/duplizieren")
 @requires("pistenplaene", "anlegen")
 def course_copy(cid):
-    """Eigenständige Kopie mit allen Bahnen und dem Lageplan. Bilder ändern sich nie, beide Pläne teilen sie sich; die Fassungen beginnen mit der Kopie neu."""
-    c = load_course(cid)
-    new = db.value("INSERT INTO courses (name, venue_id, system, notes, source, map_id) SELECT %s, venue_id, system, notes, source, map_id FROM courses WHERE id = %s RETURNING id",
-                   (f"{c['label'][:72]} (Kopie)", cid))
-    db.run("""INSERT INTO lanes (course_id, nr, name, notes, drawing, runs, target, image_id, art, map_x, map_y, changed, changed_by)
-              SELECT %s, nr, name, notes, drawing, runs, target, image_id, art, map_x, map_y, CASE WHEN changed IS NOT NULL THEN now() END, CASE WHEN changed IS NOT NULL THEN %s::int END
-              FROM lanes WHERE course_id = %s""", (new, g.user["id"], cid))
-    db.run("""INSERT INTO lane_versions (course_id, nr, author, remark, notes, drawing, runs, target, image_id, art)
-              SELECT course_id, nr, %s, 'kopiert', notes, drawing, runs, target, image_id, art FROM lanes WHERE course_id = %s AND changed IS NOT NULL""", (g.user["name"], new))
+    new = duplicate(cid, name=f"{load_course(cid)['label'][:72]} (Kopie)")
     if can("pistenplaene", "bearbeiten"):
         flash("Pistenplan dupliziert. Hier kannst du der Kopie einen Namen geben oder sie einer anderen Anlage zuordnen.", "ok")
         return redirect(url_for(".course_edit", cid=new))
     flash("Pistenplan dupliziert.", "ok")
     return redirect(url_for(".course", cid=new))
+
+
+def duplicate(cid, **changed):
+    """Eigenständige Kopie mit allen Bahnen und dem Lageplan. Bilder ändern sich nie, beide Pläne teilen sie sich; die Fassungen beginnen mit der Kopie neu."""
+    new = db.clone("courses", cid, **changed)
+    db.run("""INSERT INTO lanes (course_id, nr, name, notes, drawing, runs, target, image_id, art, map_x, map_y, changed, changed_by)
+              SELECT %s, nr, name, notes, drawing, runs, target, image_id, art, map_x, map_y, CASE WHEN changed IS NOT NULL THEN now() END, CASE WHEN changed IS NOT NULL THEN %s::int END
+              FROM lanes WHERE course_id = %s""", (new, g.user["id"], cid))
+    db.run("""INSERT INTO lane_versions (course_id, nr, author, remark, notes, drawing, runs, target, image_id, art)
+              SELECT course_id, nr, %s, 'kopiert', notes, drawing, runs, target, image_id, art FROM lanes WHERE course_id = %s AND changed IS NOT NULL""", (g.user["name"], new))
+    return new
+
+
+def own_images(cid):
+    """Eigene Kopien der Bilder für einen Plan in einem anderen Arbeitsbereich; dort wären die des Originals nicht sichtbar."""
+    for r in db.rows("SELECT image_id AS id FROM lanes WHERE course_id = %(c)s AND image_id IS NOT NULL UNION SELECT map_id FROM courses WHERE id = %(c)s AND map_id IS NOT NULL", {"c": cid}):
+        ids = (db.clone("plan_images", r["id"]), cid, r["id"])
+        db.run("UPDATE lanes SET image_id = %s WHERE course_id = %s AND image_id = %s", ids)
+        db.run("UPDATE lane_versions SET image_id = %s WHERE course_id = %s AND image_id = %s", ids)
+        db.run("UPDATE courses SET map_id = %s WHERE id = %s AND map_id = %s", ids)
 
 
 @bp.post("/<int:cid>/loeschen")

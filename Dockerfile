@@ -8,7 +8,7 @@ RUN useradd --system --no-create-home cockpit
 USER cockpit
 EXPOSE 8080
 # Ein Prozess mit mehreren Threads genügt. Ohne Zugriffsprotokoll: Darin stünden die Links zum Setzen des Passworts
-CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--worker-class", "gthread", "--threads", "8", "--worker-tmp", "/dev/shm", "--no-control-socket", "app:create_app()"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--worker-class", "gthread", "--threads", "8", "--worker-tmp", "/dev/shm", "--no-control-socket", "app:serve()"]
 
 FROM app AS test
 USER root
