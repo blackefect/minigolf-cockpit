@@ -52,7 +52,8 @@ def lines():
 
 
 def finishes():
-    return db.rows("SELECT f.*, (SELECT count(*) FROM balls WHERE finish_id = f.id) AS used FROM ball_finishes f ORDER BY lower(f.name)")
+    return db.rows("""SELECT f.*, (SELECT count(*) FROM balls WHERE finish_id = f.id) AS used FROM ball_finishes f
+                      WHERE owner_id IS NULL OR app_sees(owner_id, private) OR EXISTS (SELECT 1 FROM balls b WHERE b.finish_id = f.id AND app_sees(b.owner_id, b.private)) ORDER BY lower(f.name)""")
 
 
 def choices():
@@ -147,6 +148,8 @@ def edit(bid):
     if not can("baelle", "bearbeiten" if bid else "anlegen"):
         abort(403)
     b, f = load(bid) if bid else dict.fromkeys(FIELDS), request.form
+    if bid and not editable(b):
+        abort(403)
     if request.method == "POST":
         try:
             new = clean(f)
@@ -231,7 +234,7 @@ def import_balls(raw):
     for key, name in added.items():
         ids[key] = db.value("INSERT INTO ball_finishes (name) VALUES (%s) RETURNING id", (name,))
     key = lambda b: tuple(b[k] for k in FIELDS)
-    there, new = Counter(map(key, db.rows("SELECT * FROM balls"))), 0
+    there, new = Counter(map(key, db.rows("SELECT * FROM balls WHERE app_sees(owner_id, private)"))), 0
     for ball, finish in balls:
         ball["finish_id"] = ids.get(finish)
         if there[key(ball)]:                                            # dieselbe Datei noch einmal verdoppelt nichts, zwei gleiche Bälle in ihr bleiben zwei
@@ -273,6 +276,8 @@ def template():
 @requires("baelle", "loeschen")
 def delete(bid):
     b = load(bid)
+    if not editable(b):
+        abort(403)
     db.run("DELETE FROM balls WHERE id = %s", (bid,))
     flash(f"Ball „{b['name']}“ gelöscht.", "ok")
     return redirect(url_for(".index"))

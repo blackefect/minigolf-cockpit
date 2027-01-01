@@ -8,7 +8,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from app import BERLIN, arena, db
 from app.access import can, requires
 from app.accounts import Invalid, clean_name
-from app.modus import editable
+from app.modus import USABLE_TOURNAMENT, USABLE_VENUE, editable
 from app.pistenplaene import MAX_LANES, SYSTEMS, named
 
 bp = Blueprint("ergebnisse", __name__, url_prefix="/ergebnisse")
@@ -44,8 +44,9 @@ def load_round(rid):
     return (find_rounds("WHERE r.id = %s", (rid,)) or abort(404))[0]
 
 
-def venues():
-    return [(v["id"], ", ".join(t for t in (v["name"], v["place"]) if t)) for v in db.rows("SELECT id, name, place FROM venues ORDER BY lower(name), lower(place)")]
+def venues(where=USABLE_VENUE):
+    """Anlagen zur Auswahl; mit where="true" auch solche, an denen nur Freigegebenes hängt."""
+    return [(v["id"], ", ".join(t for t in (v["name"], v["place"]) if t)) for v in db.rows(f"SELECT id, name, place FROM venues WHERE {where} ORDER BY lower(name), lower(place)")]
 
 
 def clean_place(f):
@@ -104,7 +105,7 @@ def clean_played(f, t):
 
 def kind_options(vid, system, lanes):
     """Auswahl „Art“ im Spielzettel: Training, ein Turnier, das hier gespielt wird, oder ein neues. So gibt es keine Turnierrunde ohne Turnier."""
-    here = db.rows("SELECT id, name, start_on FROM tournaments WHERE venue_id = %s AND system = %s AND lanes = %s AND start_on <= %s ORDER BY start_on DESC, id DESC", (vid, system, lanes, today()))
+    here = db.rows(f"SELECT id, name, start_on FROM tournaments WHERE {USABLE_TOURNAMENT} AND venue_id = %s AND system = %s AND lanes = %s AND start_on <= %s ORDER BY start_on DESC, id DESC", (vid, system, lanes, today()))
     return [("training", "Training")] + ([("neu", "Neues Turnier")] if can("ergebnisse", "anlegen") else []) + [(str(t["id"]), f"Turnier: {t['name']}, {t['start_on']:%d.%m.%Y}") for t in here]
 
 
@@ -136,7 +137,7 @@ def join_tournament(t, vid, system, lanes, day):
     tid = t["id"]
     if not tid:
         new = (t["name"], vid, system, lanes, day)
-        tid = (db.value("SELECT id FROM tournaments WHERE lower(name) = lower(%s) AND venue_id = %s AND system = %s AND lanes = %s AND %s BETWEEN start_on AND end_on ORDER BY id LIMIT 1", new)
+        tid = (db.value(f"SELECT id FROM tournaments WHERE {USABLE_TOURNAMENT} AND lower(name) = lower(%s) AND venue_id = %s AND system = %s AND lanes = %s AND %s BETWEEN start_on AND end_on ORDER BY id LIMIT 1", new)
                or db.value("INSERT INTO tournaments (name, venue_id, system, lanes, start_on, end_on, rounds) VALUES (%s, %s, %s, %s, %s, %s, 1) RETURNING id", (*new, day)))
     join(tid)
     t = load_tournament(tid)
@@ -165,7 +166,7 @@ def filtered():
 
 def filter_options():
     return {"players": [(p["id"], p["name"]) for p in db.rows("SELECT id, name FROM users u WHERE EXISTS (SELECT 1 FROM rounds WHERE player_id = u.id) ORDER BY lower(name), id")],
-            "venues": venues(), "SYSTEMS": SYSTEMS, "tournaments": [(t["id"], t["name"]) for t in db.rows("SELECT id, name FROM tournaments ORDER BY start_on DESC, id DESC")], "KINDS": KINDS}
+            "venues": venues("true"), "SYSTEMS": SYSTEMS, "tournaments": [(t["id"], t["name"]) for t in db.rows("SELECT id, name FROM tournaments ORDER BY start_on DESC, id DESC")], "KINDS": KINDS}
 
 
 # --- Runden ---------------------------------------------------------------------------------
@@ -200,7 +201,7 @@ def entry():
     tid, turn = request.args.get("tournament", type=int), request.args.get("round", type=int)
     t = load_tournament(tid) if tid else None
     if t:
-        if not turn or not 1 <= turn <= t["rounds"]:
+        if not turn or not 1 <= turn <= t["rounds"] or not usable(t):
             abort(404)
         if turn not in missing(t):
             flash(f"Deine Runde {turn} ist schon erfasst.", "error")
@@ -273,7 +274,7 @@ def edit(rid):
 @requires("ergebnisse", "loeschen")
 def delete(rid):
     r = load_round(rid)
-    if not own(r) and not g.user["is_admin"]:
+    if not editable(r) or not own(r) and not g.user["is_admin"]:
         abort(403)
     db.run("DELETE FROM rounds WHERE id = %s", (rid,))
     flash(f"Runde von {r['player']} gelöscht.", "ok")
@@ -289,6 +290,11 @@ def load_tournament(tid):
          "players": [(p["id"], p["name"]) for p in db.rows("""SELECT u.id, u.name FROM tournament_players tp JOIN users u ON u.id = tp.player_id
                                                               WHERE tp.tournament_id = %s ORDER BY lower(u.name), u.id""", (tid,))]}
     return {**t, "standings": standings(t)}
+
+
+def usable(t):
+    """Darf ich in diesem Turnier Runden erfassen? In einem nur freigegebenen nicht."""
+    return editable(t) or g.user["id"] in dict(t["players"])
 
 
 def missing(t):
@@ -320,7 +326,7 @@ def tournaments():
 @requires("ergebnisse")
 def tournament(tid):
     t = load_tournament(tid)
-    open = missing(t)
+    open = missing(t) if usable(t) else []
     return render_template("ergebnisse/tournament.html", t=t, open=open if g.user["id"] in dict(t["players"]) else open[:1])
 
 
@@ -391,17 +397,17 @@ def tournament_delete(tid):
 
 def match_venue(source_place):
     """Anlage zu ihrer Bezeichnung auf der Ergebnisseite: wie beim letzten Mal, sonst die eine, deren Name darin vorkommt."""
-    known = db.value("SELECT venue_id FROM tournaments WHERE source_place = %s ORDER BY id DESC LIMIT 1", (source_place,))
+    known = db.value(f"SELECT venue_id FROM tournaments WHERE source_place = %s AND {USABLE_TOURNAMENT} ORDER BY id DESC LIMIT 1", (source_place,))
     if known or not source_place:
         return known
     there = arena.words(source_place)
-    found = [v for v in db.rows("SELECT id, name, place FROM venues") if arena.words(v["name"]) and arena.words(v["name"]) <= there]
+    found = [v for v in db.rows(f"SELECT id, name, place FROM venues WHERE {USABLE_VENUE}") if arena.words(v["name"]) and arena.words(v["name"]) <= there]
     closest = [v for v in found if v["place"] and arena.words(v["place"]) <= there]
     return closest[0]["id"] if len(closest) == 1 else found[0]["id"] if len(found) == 1 else None
 
 
 def new_venue(name):
-    return (db.value("SELECT id FROM venues WHERE lower(name) = lower(%s) AND place = '' ORDER BY id LIMIT 1", (name,))
+    return (db.value(f"SELECT id FROM venues WHERE lower(name) = lower(%s) AND place = '' AND {USABLE_VENUE} ORDER BY id LIMIT 1", (name,))
             or db.value("INSERT INTO venues (name) VALUES (%s) RETURNING id", (name,)))
 
 
@@ -411,8 +417,8 @@ def save_result(page, part, vid, system):
     name = page["name"] if len(page["parts"]) == 1 else f"{page['name'][:80 - len(SYSTEMS[system]) - 2]}, {SYSTEMS[system]}"
     new = {"name": name[:80].strip() or "Turnier", "venue": vid, "system": system, "lanes": part["lanes"], "start": page["start"], "end": page["end"], "rounds": max(rounds),
            "source": page["source"], "place": part["place"]}
-    t = (db.row("SELECT * FROM tournaments WHERE source = %(source)s AND source_place = %(place)s", new)
-         or db.row("SELECT * FROM tournaments WHERE source = '' AND lower(name) = lower(%(name)s) AND start_on = %(start)s AND system = %(system)s AND venue_id = %(venue)s ORDER BY id LIMIT 1", new))
+    t = (db.row(f"SELECT * FROM tournaments WHERE source = %(source)s AND source_place = %(place)s AND {USABLE_TOURNAMENT} ORDER BY id LIMIT 1", new)
+         or db.row(f"SELECT * FROM tournaments WHERE {USABLE_TOURNAMENT} AND source = '' AND lower(name) = lower(%(name)s) AND start_on = %(start)s AND system = %(system)s AND venue_id = %(venue)s ORDER BY id LIMIT 1", new))
     if t and t["lanes"] != part["lanes"]:
         raise Invalid(f"Das Turnier „{t['name']}“ gibt es hier schon mit {t['lanes']} Bahnen, auf der Ergebnisseite sind es {part['lanes']}.")
     if t:

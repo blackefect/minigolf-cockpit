@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 from app import BERLIN, baelle, db
 from app.access import can, requires
 from app.accounts import Invalid
+from app.modus import USABLE_VENUE, editable
 from app.pistenplaene import pdf, plan
 
 bp = Blueprint("pistenplaene", __name__, url_prefix="/pistenplaene")
@@ -38,8 +39,11 @@ def named(c):
 
 
 def load_course(cid):
-    return named(db.row("""SELECT c.*, v.name AS venue, v.place, i.height AS map_height FROM courses c JOIN venues v ON v.id = c.venue_id
-                           LEFT JOIN plan_images i ON i.id = c.map_id WHERE c.id = %s""", (cid,)) or abort(404))
+    c = db.row("""SELECT c.*, v.name AS venue, v.place, i.height AS map_height FROM courses c JOIN venues v ON v.id = c.venue_id
+                  LEFT JOIN plan_images i ON i.id = c.map_id WHERE c.id = %s""", (cid,)) or abort(404)
+    if not editable(c) and request.endpoint.split(".")[1] not in ("course", "course_pdf", "lane"):       # freigegeben: nur ansehen
+        abort(403)
+    return named(c)
 
 
 def plans_of(vid=None):
@@ -133,7 +137,7 @@ def course_edit(cid):
         abort(403)
     c = load_course(cid) if cid else {"name": "", "venue_id": request.args.get("anlage", ""), "system": "beton", "notes": "", "source": ""}
     lanes = db.rows("SELECT nr, name FROM lanes WHERE course_id = %s ORDER BY nr", (cid,))
-    venues = [(str(v["id"]), ", ".join(t for t in (v["name"], v["place"]) if t)) for v in db.rows("SELECT id, name, place FROM venues ORDER BY lower(name), lower(place)")]
+    venues = [(str(v["id"]), ", ".join(t for t in (v["name"], v["place"]) if t)) for v in db.rows(f"SELECT id, name, place FROM venues WHERE {USABLE_VENUE} ORDER BY lower(name), lower(place)")]
     f = request.form
     if request.method == "POST":
         try:

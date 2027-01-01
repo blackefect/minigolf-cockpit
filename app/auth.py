@@ -154,7 +154,29 @@ def account():
         except Invalid as e:
             flash(str(e), "error")
     groups = db.rows("SELECT g.name FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.user_id = %s ORDER BY lower(g.name)", (g.user["id"],))
-    return render_template("account.html", groups=groups, rights=access.rights_of(g.user), private=modus.private_entries())
+    return render_template("account.html", groups=groups, rights=access.rights_of(g.user), private=modus.private_entries(),
+                           given=modus.shares(), received=modus.shares(False), shareable=modus.shareable())
+
+
+@bp.post("/konto/freigaben")
+@access.login_required
+def share():
+    f = request.form
+    try:
+        if accounts.throttle(f"share:{g.user['id']}", 30, 15):              # sonst ließen sich Konten durchprobieren
+            raise Invalid("Zu viele Versuche. Bitte warte eine Viertelstunde.")
+        flash(f"Freigegeben für {modus.share(f.get('ident'), f.getlist('module'))}.", "ok")
+    except Invalid as e:
+        flash(str(e), "error")
+    return redirect(url_for(".account"))
+
+
+@bp.post("/konto/freigaben/<int:uid>/beenden")
+@access.login_required
+def unshare(uid):
+    modus.unshare(uid)
+    flash("Freigabe beendet.", "ok")
+    return redirect(url_for(".account"))
 
 
 @bp.post("/konto/freigeben")

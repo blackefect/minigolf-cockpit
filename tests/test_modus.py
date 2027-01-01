@@ -1,6 +1,5 @@
 """Betriebsmodus: Personal Mode wie bisher, Shared Mode mit getrennten Beständen, Wechsel in beide Richtungen."""
 import io
-import json
 
 import pytest
 
@@ -52,7 +51,7 @@ def test_only_admins_switch(admin, two, sql):
     assert "Ein gemeinsamer Bestand" in t and "Jeder hat seinen eigenen Bestand" in t and "Jetzt zum Shared Mode wechseln" in t
     assert "inzwischen geändert" in switch(admin, "personal") and "inzwischen geändert" in switch(admin, "x")
     assert "läuft jetzt im Shared Mode" in switch(admin, "shared") and "Jetzt zum Personal Mode wechseln" in admin.get(MODE)
-    assert "nur deine eigenen Einträge" in b.get("/")
+    assert "deine eigenen Einträge und was andere" in b.get("/")
 
 
 def test_personal_mode_shares_everything(two, sql):
@@ -213,3 +212,86 @@ def test_database_is_closed_without_scope(app, two, sql):
         assert db.value("SELECT count(*) FROM rounds") == 2
         db.conn().commit()
     assert sql("SELECT current_user AS u, current_setting('app.user', true) AS id")[0] in ({"u": "cockpit", "id": None}, {"u": "cockpit", "id": ""})
+
+
+# --- Freigaben -------------------------------------------------------------------------------
+
+def give(b, ident, *modules):
+    return b.post("/konto/freigaben", ident=ident, module=list(modules))
+
+
+def test_share_is_read_only(admin, two, sql):
+    b, bid, e, eid = two
+    switch(admin, "shared")
+    fill(b, "Bodendorf")
+    save(b, 1, runs=[run()], notes="Hinweis")
+    upload(b, image((400, 400)), nr=2)
+    b.post("/baelle/lackierungen", name="Boblack")
+    iid, fid = sql("SELECT id FROM plan_images")[0]["id"], sql("SELECT id FROM ball_finishes WHERE name = 'Boblack'")[0]["id"]
+    b.post("/baelle/1/bearbeiten", maker="Marke", name="Ball Bodendorf", finish_id=str(fid))
+    assert "Freigegeben für Eva." in give(b, " EVA ", "anlagen", "pistenplaene", "ergebnisse", "baelle") and "Für dich freigegeben: Bob (Anlagen, Pistenpläne, Ergebnismanagement, Ballverwaltung)" in e.get("/konto")
+    reads = {"/anlagen/": "von Bob", "/anlagen/1": "von Bob", "/pistenplaene/": "von Bob", "/pistenplaene/1": "von Bob", "/pistenplaene/1/bahn/1": "Hinweis", "/baelle/?q=": "von Bob", "/baelle/1": "Boblack", "/ergebnisse/": "Cup Bodendorf", "/ergebnisse/1": "Notiz Bodendorf",
+             "/ergebnisse/turniere/": "von Bob", "/ergebnisse/turniere/1": "<b>Bob</b>", "/ergebnisse/statistik": "Bob"}
+    for path, text in reads.items():
+        t = e.get(path)
+        assert text in t and "earbeiten" not in t and "Duplizieren" not in t and "öschen" not in t and "Meine Runde" not in t, path
+        assert "Bodendorf" not in admin.get(path, 404 if path.rstrip("/")[-1] == "1" else 200), path                      # nur für Eva
+    assert e.c.get("/pistenplaene/1/pdf").data.startswith(b"%PDF") and e.c.get(f"/pistenplaene/bild/{iid}").status_code == 200
+    before = {t: sql(f"SELECT * FROM {t} ORDER BY 1, 2") for t in counts(sql)}
+    for path in ("/anlagen/1/bearbeiten", "/anlagen/1/loeschen", "/pistenplaene/1/bearbeiten", "/pistenplaene/1/loeschen", "/pistenplaene/1/duplizieren", "/pistenplaene/1/lageplan", "/pistenplaene/1/lageplan/bild", "/pistenplaene/1/grafiken", "/pistenplaene/1/bahn/1/bearbeiten", "/pistenplaene/1/bahn/1/foto",
+                 "/pistenplaene/1/bahn/1/grafik", "/baelle/1/bearbeiten", "/baelle/1/loeschen", "/ergebnisse/1/bearbeiten", "/ergebnisse/1/loeschen", "/ergebnisse/turniere/1/bearbeiten", "/ergebnisse/turniere/1/loeschen"):
+        e.post(path, 403, name="Übernahme", maker="x")
+    vid = sql("SELECT max(id) AS id FROM lane_versions")[0]["id"]
+    e.post(f"/pistenplaene/1/bahn/1/fassungen/{vid}", 404)
+    e.get("/pistenplaene/1/bahn/1/fassungen", 403)
+    # Eigenes darf nicht an Freigegebenem hängen, sonst könnte Bob es nicht mehr ändern
+    e.post("/ergebnisse/neu?tournament=1&round=1", 404)
+    for path in ("/ergebnisse/neu", "/pistenplaene/neu", "/ergebnisse/turniere/neu", "/baelle/neu", "/baelle/lackierungen"):
+        t = e.get(path)
+        assert "Bodendorf" not in t and "Boblack" not in t, path
+    assert 'class="note error"' in e.get("/ergebnisse/neu?go=1&venue_id=1&system=beton&lanes=3") and "wähle die Anlage" in e.post("/pistenplaene/neu", venue="1", system="beton", count="18")
+    assert "Lackierung gibt es nicht" in e.post("/baelle/neu", maker="x", name="y", finish_id=str(fid))
+    assert {t: sql(f"SELECT * FROM {t} ORDER BY 1, 2") for t in before} == before
+    data = {"file": (io.BytesIO(b"Hersteller;Ballname\nMarke Bodendorf;Ball Bodendorf"), "b.csv")}                      # Bobs gleicher Ball zählt beim Import nicht
+    assert "1 Ball importiert" in e.c.post("/baelle/import", data=data, headers=ORIGIN, follow_redirects=True).text
+    fill(e, "Bodendorf")                                                                      # Gleichnamiges wird ein eigener Eintrag
+    assert [r["owner_id"] for r in sql("SELECT owner_id FROM venues ORDER BY id")] == [bid, eid]
+    assert "gespeichert" in b.post("/anlagen/1/bearbeiten", name="Neuer Name") and "Neuer Name" in e.get("/anlagen/")
+    # Beenden wirkt sofort
+    assert "Freigabe beendet" in b.post(f"/konto/freigaben/{eid}/beenden")
+    for path in ("/anlagen/1", "/pistenplaene/1", "/baelle/1", "/ergebnisse/1", "/ergebnisse/turniere/1", f"/pistenplaene/bild/{iid}"):
+        e.get(path, 404)
+    assert "Neuer Name" not in e.get("/anlagen/") and "Für dich freigegeben" not in e.get("/konto")
+
+
+def test_share_only_the_chosen_module(admin, two, sql):
+    b, bid, e, eid = two
+    switch(admin, "shared")
+    fill(b, "Bodendorf")
+    for bad, error in (({"ident": "eva"}, "was du freigeben"), ({"ident": "eva", "module": "benutzer"}, "was du freigeben"), ({"ident": "bob", "module": "baelle"}, "eigenes Konto"), ({"ident": "niemand", "module": "baelle"}, "kein aktives Konto"), ({"module": "baelle"}, "kein aktives Konto")):
+        assert error in b.post("/konto/freigaben", **bad), bad
+    assert sql("SELECT * FROM shares") == []
+    give(b, "eva", "baelle")
+    assert "Ball Bodendorf" in e.get("/baelle/?q=") and "Bodendorf" not in e.get("/anlagen/") + e.get("/pistenplaene/") + e.get("/ergebnisse/")
+    give(b, "eva", "ergebnisse")                                                              # ersetzt die frühere Freigabe
+    assert "Ball Bodendorf" not in e.get("/baelle/?q=") and "Bodendorf" in e.get("/ergebnisse/") and "Bodendorf" in e.get("/anlagen/1")      # die Anlage der Runden ist mit lesbar
+    e.get("/pistenplaene/1", 404)
+    e.post(f"/konto/freigaben/{bid}/beenden")                                                 # nur der Besitzer beendet
+    e.post(f"/konto/freigaben/{eid}/beenden")
+    assert [(r["owner_id"], r["user_id"], r["module"]) for r in sql("SELECT * FROM shares")] == [(bid, eid, "ergebnisse")]
+    fill(e, "Evaheim")
+    assert "Evaheim" not in b.get("/baelle/?q=") + b.get("/ergebnisse/") + b.get("/anlagen/")         # gilt nicht umgekehrt
+
+
+def test_share_after_switching_back_and_roles(admin, two, make, sql):
+    b, _, e, _ = two
+    c, cid = make("cem")
+    switch(admin, "shared")
+    b.post("/baelle/neu", maker="Bob", name="Privatball")
+    give(b, "eva", "baelle")
+    give(b, "cem", "baelle")
+    c.get("/baelle/", 403)                                                                    # ohne Recht im Modul hilft die Freigabe nicht
+    switch(admin, "personal")
+    assert "Privatball" in e.get("/baelle/?q=") and "Privatball" not in admin.get("/baelle/?q=")
+    e.post("/baelle/1/bearbeiten", 403, maker="x", name="y")
+    assert "gelöscht" in admin.post(f"/verwaltung/benutzer/{cid}/loeschen") and len(sql("SELECT * FROM shares")) == 1
