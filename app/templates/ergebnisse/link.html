@@ -1,0 +1,11 @@
+{% extends 'ergebnisse/base.html' %}{% block title %}Ergebnis per Link{% endblock %}
+{% block top %}{{ ui.crumbs([('Ergebnismanagement', url_for('.index'))]) }}{{ ui.head('Ergebnis per Link', 'Turnier und deine Runden von der Ergebnisseite übernehmen') }}{% endblock %}
+{% block content %}<form method="post" class="stack"><section class="card">{% if page %}<h2>{{ page.name }}</h2><div class="form"><input type="hidden" name="url" value="{{ page.url }}"><input type="hidden" name="confirm" value="1">
+  <p>{{ page.start|tag }}{% if page.end != page.start %} bis {{ page.end|tag }}{% endif %} · {{ page.player }}</p>
+  {% if mine %}<input type="hidden" name="mine" value="1">{% else %}{{ ui.check('mine', 'Das ist mein Ergebnis', hint='Dein Konto heißt „%s“, auf der Ergebnisseite steht „%s“.'|format(user.name, page.player)) }}{% endif %}
+  {% for p in asked %}<fieldset><legend>{{ p.place or 'Anlage' }}</legend><p class="muted">{% for n, strokes in p.rounds.items() %}Runde {{ n }}: {{ strokes|sum }}{{ ', ' if not loop.last }}{% endfor %}</p>
+  {{ ui.select('venue_%d'|format(loop.index0), 'Anlage', [('', 'Bitte wählen')] + ([('neu', 'Neu anlegen: ' ~ p.bare)] if p.bare and can('anlagen', 'anlegen') else []) + venues, p.venue) }}
+  {% if not p.fixed %}{{ ui.select('system_%d'|format(loop.index0), 'Art', [('', 'Bitte wählen')] + SYSTEMS.items()|list, p.system) }}{% endif %}</fieldset>{% endfor %}</div>
+{% elif people %}<h2>Wer bist du?</h2><div class="form"><p class="muted">Der Name deines Kontos steht nicht genau so auf der Ergebnisseite.</p><input type="hidden" name="mine" value="1">{{ ui.select('url', 'Spieler', [('', 'Bitte wählen')] + people, suggested) }}</div>
+{% else %}<div class="form">{{ ui.field('url', 'Link', f.url, required=true, maxlength=300, inputmode='url', placeholder='https://ba.minigolfsport.de/turnier…', hint='Deine Einzelseite oder das Gesamtergebnis bei ba.minigolfsport.de oder minigolf-live.com. Kommen Runden dazu, füge denselben Link noch einmal ein.') }}</div>{% endif %}</section>
+<div class="row">{{ ui.button('Ergebnis übernehmen') }}{{ ui.link('Abbrechen', url_for('.link') if page or people else url_for('.index')) }}</div></form>{% endblock %}

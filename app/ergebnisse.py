@@ -1,10 +1,11 @@
-"""Modul Ergebnismanagement: Runden Bahn für Bahn, Turniere mit Rangliste und Statistik. Gespielt wird auf einer Anlage in einer Art, Spieler sind die Konten."""
+"""Modul Ergebnismanagement: Runden Bahn für Bahn, Turniere mit Rangliste und Statistik. Gespielt wird auf einer Anlage in einer Art, Spieler sind die Konten.
+Jeder trägt nur eigene Runden ein, von Hand oder über den Link zu einer Ergebnisseite des Verbands (arena.py)."""
 from datetime import date, datetime
 from itertools import groupby
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from app import BERLIN, db
+from app import BERLIN, arena, db
 from app.access import can, requires
 from app.accounts import Invalid, clean_name
 from app.pistenplaene import MAX_LANES, SYSTEMS, named
@@ -12,7 +13,7 @@ from app.pistenplaene import MAX_LANES, SYSTEMS, named
 bp = Blueprint("ergebnisse", __name__, url_prefix="/ergebnisse")
 
 KINDS = {"training": "Training", "turnier": "Turnier"}
-MAX_ROUNDS = 10
+MAX_ROUNDS = 20
 MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember")
 ROUNDS = """SELECT r.*, u.name AS player, cardinality(r.strokes) AS lanes, v.name AS venue, v.place, t.name AS tournament, x.total, x.aces
             FROM rounds r JOIN users u ON u.id = r.player_id JOIN venues v ON v.id = r.venue_id LEFT JOIN tournaments t ON t.id = r.tournament_id
@@ -77,14 +78,22 @@ def clean_note(text):
     return (text or "").replace("\r\n", "\n").strip()[:500]
 
 
-def clean_strokes(f, pid, name, count):
+def clean_strokes(f, count):
     out = []
     for nr in range(1, count + 1):
-        value = f.get(f"s_{pid}_{nr}", "").strip()
+        value = f.get(f"s_{nr}", "").strip()
         if value not in tuple("1234567"):
-            raise Invalid(f"{name}, Bahn {nr}: Bitte 1 bis 7 Schläge eintragen.")
+            raise Invalid(f"Bahn {nr}: Bitte 1 bis 7 Schläge eintragen.")
         out.append(int(value))
     return out
+
+
+def own(r):
+    """Eintragen und ändern darf jeder nur seine eigenen Runden."""
+    return r["player_id"] == g.user["id"]
+
+
+bp.add_app_template_test(own, "own")
 
 
 def clean_played(f, t):
@@ -143,65 +152,60 @@ def round_(rid):
 @bp.route("/neu", methods=["GET", "POST"])
 @requires("ergebnisse", "anlegen")
 def entry():
-    """Erst Anlage, Art und Spieler wählen, dann den Spielzettel ausfüllen. Die Wahl steht in der Adresse, im Turnier zusätzlich Turnier und Runde."""
+    """Spielzettel für eine eigene Runde. Anlage, Art und Bahnen stehen in der Adresse, im Turnier Turnier und Runde. Ohne Angabe gilt der Ort der letzten Runde."""
+    me = g.user["id"]
     if request.method == "POST":
-        db.run("SELECT pg_advisory_xact_lock(4712)")                    # doppelt abgeschickt: die zweite Anfrage sieht die Runden der ersten
-    tid, turn, chosen = request.args.get("tournament", type=int), request.args.get("round", type=int), request.args.getlist("player", type=int)
+        db.run("SELECT pg_advisory_xact_lock(4712)")                    # doppelt abgeschickt: die zweite Anfrage sieht die Runde der ersten
+    tid, turn = request.args.get("tournament", type=int), request.args.get("round", type=int)
     t = load_tournament(tid) if tid else None
     if t:
-        if not turn or not 1 <= turn <= t["rounds"]:
+        if not turn or not 1 <= turn <= t["rounds"] or me not in dict(t["players"]):
             abort(404)
-        done = {r["player_id"] for r in t["results"] if r["tournament_round"] == turn}
-        if done & set(chosen):
-            flash(f"Runde {turn} ist für mindestens einen dieser Spieler schon erfasst.", "error")
+        if turn not in missing(t):
+            flash(f"Deine Runde {turn} ist schon erfasst.", "error")
             return redirect(url_for(".tournament", tid=tid))
-        choice = [(p, name) for p, name in t["players"] if p not in done]
+        vid, system, lanes = t["venue_id"], t["system"], t["lanes"]
     else:
-        choice = players()
-    place, error = (t["venue_id"], t["system"], t["lanes"]) if t else None, "Bitte wähle mindestens einen Spieler."
-    if not t:
+        last = db.row("SELECT venue_id, system, cardinality(strokes) AS lanes FROM rounds WHERE player_id = %s ORDER BY id DESC LIMIT 1", (me,))
+        if last and not request.args:
+            return redirect(url_for(".entry", **last))
         try:
-            place = clean_place(request.args)
+            vid, system, lanes = clean_place(request.args)
         except Invalid as e:
-            error = str(e)
-    chosen = [(p, name) for p, name in choice if p in chosen]
-    if not place or not chosen:
-        if "go" in request.args:
-            flash(error, "error")
-        return render_template("ergebnisse/choose.html", t=t, turn=turn, choice=choice, picked=[p for p, _ in chosen] or [g.user["id"]], venues=venues(), SYSTEMS=SYSTEMS, MAX_LANES=MAX_LANES)
-    vid, system, lanes = place
+            if "go" in request.args:
+                flash(str(e), "error")
+            return render_template("ergebnisse/choose.html", venues=venues(), SYSTEMS=SYSTEMS, MAX_LANES=MAX_LANES)
     title = titled(db.row("SELECT name AS venue, place, %s AS system, %s::int AS lanes FROM venues WHERE id = %s", (system, lanes, vid)))["title"]
-    f, repeated = request.form, []
+    f, repeated = request.form, False
     if request.method == "POST":
         try:
-            day, note = clean_played(f, t), clean_note(f.get("note"))
+            day, note, strokes = clean_played(f, t), clean_note(f.get("note")), clean_strokes(f, lanes)
             kind = "turnier" if t else f.get("kind")
             if kind not in KINDS:
                 raise Invalid("Bitte wähle Training oder Turnier.")
-            scores = [(p, name, clean_strokes(f, p, name, lanes)) for p, name in chosen]
-            for p, name, strokes in scores:                             # im Turnier enden Runden oft gleich, dort zählt erst Bahn für Bahn dasselbe
-                before = find_rounds("WHERE r.player_id = %s AND r.venue_id = %s AND r.system = %s AND r.played_on = %s", (p, vid, system, day))
-                if any(x["strokes"] == strokes or x["total"] == sum(strokes) and not (t and x["tournament_id"] == tid) for x in before):
-                    repeated.append(name)
+            before = find_rounds("WHERE r.player_id = %s AND r.venue_id = %s AND r.system = %s AND r.played_on = %s", (me, vid, system, day))
+            # im Turnier enden Runden oft gleich, dort zählt erst Bahn für Bahn dasselbe
+            repeated = any(x["strokes"] == strokes or x["total"] == sum(strokes) and not (t and x["tournament_id"] == tid) for x in before)
             if not repeated or f.get("again"):
-                for p, _, strokes in scores:
-                    rid = db.value("""INSERT INTO rounds (player_id, venue_id, system, played_on, kind, strokes, note, tournament_id, tournament_round)
-                                      VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""", (p, vid, system, day, kind, strokes, note, tid, turn if t else None))
-                flash("Runde gespeichert." if len(scores) == 1 else f"{len(scores)} Runden gespeichert.", "ok")
+                rid = db.value("""INSERT INTO rounds (player_id, venue_id, system, played_on, kind, strokes, note, tournament_id, tournament_round)
+                                  VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""", (me, vid, system, day, kind, strokes, note, tid, turn if t else None))
+                flash("Runde gespeichert.", "ok")
                 return redirect(url_for(".tournament", tid=tid) if t else url_for(".round_", rid=rid))
         except Invalid as e:
             flash(str(e), "error")
-    # Der Entwurf im Browser gilt, bis für diese Spieler hier eine neue Runde gespeichert ist
-    last = db.value("SELECT max(id) FROM rounds WHERE player_id = ANY(%s) AND venue_id = %s", ([p for p, _ in chosen], vid))
+    # Der Entwurf im Browser gilt, bis hier eine neue Runde gespeichert ist
+    last = db.value("SELECT max(id) FROM rounds WHERE player_id = %s AND venue_id = %s", (me, vid))
     day = min(max(today(), t["start_on"]), t["end_on"]) if t else today()
-    return render_template("ergebnisse/sheet.html", title=title, lanes=lanes, t=t, turn=turn, chosen=chosen, f=f, repeated=repeated, old={"played_on": day, "kind": "training"}, r=None,
-                           today=today(), KINDS=KINDS, draft=f"runde-{g.user['id']}-{last}-{request.query_string.decode()}")
+    return render_template("ergebnisse/sheet.html", title=title, lanes=lanes, t=t, turn=turn, f=f, repeated=repeated, old={"played_on": day, "kind": "training"}, r=None,
+                           today=today(), KINDS=KINDS, draft=f"runde-{me}-{last}-{request.query_string.decode()}")
 
 
 @bp.route("/<int:rid>/bearbeiten", methods=["GET", "POST"])
 @requires("ergebnisse", "bearbeiten")
 def edit(rid):
     r, f = load_round(rid), request.form
+    if not own(r):
+        abort(403)
     t = load_tournament(r["tournament_id"]) if r["tournament_id"] else None
     if request.method == "POST":
         try:
@@ -209,13 +213,13 @@ def edit(rid):
             if kind not in KINDS:
                 raise Invalid("Bitte wähle Training oder Turnier.")
             db.run("UPDATE rounds SET played_on = %s, kind = %s, strokes = %s, note = %s WHERE id = %s",
-                   (clean_played(f, t), kind, clean_strokes(f, r["player_id"], r["player"], len(r["strokes"])), clean_note(f.get("note")), rid))
+                   (clean_played(f, t), kind, clean_strokes(f, len(r["strokes"])), clean_note(f.get("note")), rid))
             flash("Runde gespeichert.", "ok")
             return redirect(url_for(".round_", rid=rid))
         except Invalid as e:
             flash(str(e), "error")
-    old = {**r, **{f"s_{r['player_id']}_{nr}": s for nr, s in enumerate(r["strokes"], 1)}}
-    return render_template("ergebnisse/sheet.html", title=r["title"], lanes=r["lanes"], t=t, turn=r["tournament_round"], chosen=[(r["player_id"], r["player"])], f=f, old=old, r=r,
+    old = {**r, **{f"s_{nr}": s for nr, s in enumerate(r["strokes"], 1)}}
+    return render_template("ergebnisse/sheet.html", title=r["title"], lanes=r["lanes"], t=t, turn=r["tournament_round"], f=f, old=old, r=r,
                            today=today(), KINDS=KINDS)
 
 
@@ -223,6 +227,8 @@ def edit(rid):
 @requires("ergebnisse", "loeschen")
 def delete(rid):
     r = load_round(rid)
+    if not own(r) and not g.user["is_admin"]:
+        abort(403)
     db.run("DELETE FROM rounds WHERE id = %s", (rid,))
     flash(f"Runde von {r['player']} gelöscht.", "ok")
     return redirect(url_for(".tournament", tid=r["tournament_id"]) if r["tournament_id"] else url_for(".index"))
@@ -237,6 +243,13 @@ def load_tournament(tid):
          "players": [(p["id"], p["name"]) for p in db.rows("""SELECT u.id, u.name FROM tournament_players tp JOIN users u ON u.id = tp.player_id
                                                               WHERE tp.tournament_id = %s ORDER BY lower(u.name), u.id""", (tid,))]}
     return {**t, "standings": standings(t)}
+
+
+def missing(t):
+    """Nummern der Runden, die mir in diesem Turnier noch fehlen."""
+    if g.user["id"] not in dict(t["players"]):
+        return []
+    return sorted(set(range(1, t["rounds"] + 1)) - {r["tournament_round"] for r in t["results"] if own(r)})
 
 
 def standings(t):
@@ -263,8 +276,7 @@ def tournaments():
 @requires("ergebnisse")
 def tournament(tid):
     t = load_tournament(tid)
-    counts = [sum(r["tournament_round"] == n for r in t["results"]) for n in range(1, t["rounds"] + 1)]
-    return render_template("ergebnisse/tournament.html", t=t, open=[n for n, c in enumerate(counts, 1) if c < len(t["players"])])
+    return render_template("ergebnisse/tournament.html", t=t, open=missing(t))
 
 
 @bp.route("/turniere/neu", methods=["GET", "POST"], defaults={"tid": None})
@@ -273,7 +285,7 @@ def tournament(tid):
 def tournament_edit(tid):
     if not can("ergebnisse", "bearbeiten" if tid else "anlegen"):
         abort(403)
-    t = load_tournament(tid) if tid else {"name": "", "venue_id": "", "system": "", "lanes": 18, "start_on": today(), "end_on": "", "rounds": 3, "note": "", "players": [], "results": []}
+    t = load_tournament(tid) if tid else {"name": "", "venue_id": "", "system": "", "lanes": 18, "start_on": today(), "end_on": "", "rounds": 3, "note": "", "players": [(g.user["id"], g.user["name"])], "results": []}
     choice, f = players(p for p, _ in t["players"]), request.form
     picked = {p for p in f.getlist("player", type=int) if p in dict(choice)} if f else {p for p, _ in t["players"]}
     if request.method == "POST":
@@ -330,6 +342,101 @@ def tournament_delete(tid):
     db.run("DELETE FROM tournaments WHERE id = %s", (tid,))
     flash(f"Turnier „{t['name']}“ gelöscht.", "ok")
     return redirect(url_for(".tournaments"))
+
+
+# --- Ergebnisseite des Verbands ------------------------------------------------------------
+
+def match_venue(source_place):
+    """Anlage zu ihrer Bezeichnung auf der Ergebnisseite: wie beim letzten Mal, sonst die eine, deren Name darin vorkommt."""
+    known = db.value("SELECT venue_id FROM tournaments WHERE source_place = %s ORDER BY id DESC LIMIT 1", (source_place,))
+    if known or not source_place:
+        return known
+    there = arena.words(source_place)
+    found = [v for v in db.rows("SELECT id, name, place FROM venues") if arena.words(v["name"]) and arena.words(v["name"]) <= there]
+    closest = [v for v in found if v["place"] and arena.words(v["place"]) <= there]
+    return closest[0]["id"] if len(closest) == 1 else found[0]["id"] if len(found) == 1 else None
+
+
+def new_venue(name):
+    return (db.value("SELECT id FROM venues WHERE lower(name) = lower(%s) AND place = '' ORDER BY id LIMIT 1", (name,))
+            or db.value("INSERT INTO venues (name) VALUES (%s) RETURNING id", (name,)))
+
+
+def save_result(page, part, vid, system):
+    """Meine Runden eines Abschnitts der Ergebnisseite speichern, das Turnier bei Bedarf anlegen. Liefert (Turnier, Zahl neuer Runden)."""
+    me, rounds = g.user["id"], part["rounds"]
+    name = page["name"] if len(page["parts"]) == 1 else f"{page['name'][:80 - len(SYSTEMS[system]) - 2]}, {SYSTEMS[system]}"
+    new = {"name": name[:80].strip() or "Turnier", "venue": vid, "system": system, "lanes": part["lanes"], "start": page["start"], "end": page["end"], "rounds": max(rounds),
+           "source": page["source"], "place": part["place"]}
+    t = (db.row("SELECT * FROM tournaments WHERE source = %(source)s AND source_place = %(place)s", new)
+         or db.row("SELECT * FROM tournaments WHERE source = '' AND lower(name) = lower(%(name)s) AND start_on = %(start)s AND system = %(system)s AND venue_id = %(venue)s ORDER BY id LIMIT 1", new))
+    if t and t["lanes"] != part["lanes"]:
+        raise Invalid(f"Das Turnier „{t['name']}“ gibt es hier schon mit {t['lanes']} Bahnen, auf der Ergebnisseite sind es {part['lanes']}.")
+    if t:
+        tid, vid, system = t["id"], t["venue_id"], t["system"]
+        db.run("UPDATE tournaments SET source = %(source)s, source_place = %(place)s, rounds = greatest(rounds, %(rounds)s), end_on = greatest(end_on, %(end)s) WHERE id = %(id)s", {**new, "id": tid})
+    else:
+        tid = db.value("""INSERT INTO tournaments (name, venue_id, system, lanes, start_on, end_on, rounds, source, source_place)
+                          VALUES (%(name)s, %(venue)s, %(system)s, %(lanes)s, %(start)s, %(end)s, %(rounds)s, %(source)s, %(place)s) RETURNING id""", new)
+    db.run("INSERT INTO tournament_players (tournament_id, player_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (tid, me))
+    done, added = {r["n"] for r in db.rows("SELECT tournament_round AS n FROM rounds WHERE tournament_id = %s AND player_id = %s", (tid, me))}, 0
+    for n, strokes in rounds.items():
+        if n in done:
+            continue
+        row = {"me": me, "venue": vid, "system": system, "day": page["start"], "end": page["end"], "strokes": strokes, "tid": tid, "n": n}
+        # schon einzeln eingetragen: diese Runde gehört jetzt zum Turnier
+        rid = db.value("""SELECT id FROM rounds WHERE player_id = %(me)s AND venue_id = %(venue)s AND system = %(system)s AND strokes = %(strokes)s::smallint[]
+                          AND tournament_id IS NULL AND played_on BETWEEN %(day)s AND %(end)s ORDER BY id LIMIT 1""", row)
+        if rid:
+            db.run("UPDATE rounds SET kind = 'turnier', tournament_id = %(tid)s, tournament_round = %(n)s WHERE id = %(id)s", {**row, "id": rid})
+        else:
+            db.run("""INSERT INTO rounds (player_id, venue_id, system, played_on, kind, strokes, tournament_id, tournament_round)
+                      VALUES (%(me)s, %(venue)s, %(system)s, %(day)s, 'turnier', %(strokes)s, %(tid)s, %(n)s)""", row)
+        added += 1
+    return tid, added
+
+
+@bp.route("/link", methods=["GET", "POST"])
+@requires("ergebnisse", "anlegen")
+def link():
+    """Link zur Ergebnisseite: speichert sofort, wenn Spieler, Anlage und Art feststehen, und fragt sonst nur nach dem, was fehlt."""
+    f, page, people, suggested, mine, asked = request.form, None, [], "", False, []
+    if request.method == "POST":
+        try:
+            me, page = arena.words(g.user["name"]), arena.read(f.get("url"))
+            if "players" in page:
+                same = [u for u, name in page["players"] if arena.words(name) == me]
+                if len(same) == 1:
+                    page = arena.read(same[0])
+                else:
+                    near = [u for u, name in page["players"] if me & arena.words(name)]
+                    people, page, suggested = page["players"], None, near[0] if len(near) == 1 else ""
+            if page:
+                mine = arena.words(page["player"]) == me or bool(f.get("mine"))
+                if not page["parts"]:
+                    raise Invalid("Auf dieser Seite ist noch keine vollständig gespielte Runde eingetragen. Versuche es nach der Runde noch einmal.")
+                if any(p["lanes"] > MAX_LANES or max(p["rounds"]) > MAX_ROUNDS for p in page["parts"]):
+                    raise Invalid(f"Das Turnier ist zu groß: höchstens {MAX_LANES} Bahnen und {MAX_ROUNDS} Runden.")
+                options = venues()
+                for i, p in enumerate(page["parts"]):
+                    chosen, system = f.get(f"venue_{i}", ""), f.get(f"system_{i}") or arena.SYSTEMS.get(p["code"], "")
+                    new = chosen == "neu" and can("anlagen", "anlegen")
+                    if not new:
+                        chosen = int(chosen) if chosen in {str(v) for v, _ in options} else match_venue(p["place"]) or ""
+                    asked.append({**p, "bare": arena.bare(p["place"])[:80], "venue": chosen, "system": system if system in SYSTEMS else "", "fixed": p["code"] in arena.SYSTEMS})
+                if mine and all(p["venue"] and p["system"] for p in asked):
+                    db.run("SELECT pg_advisory_xact_lock(4712)")
+                    saved = [save_result(page, p, new_venue(p["bare"] or page["name"][:80]) if p["venue"] == "neu" else p["venue"], p["system"]) for p in asked]
+                    added, still = sum(n for _, n in saved), sorted({n for p in asked for n in p["open"]})
+                    flash((f"„{page['name']}“ mit {added} {'neuer Runde' if added == 1 else 'neuen Runden'} übernommen." if added else f"Alle deine Runden aus „{page['name']}“ sind schon erfasst.")
+                          + (f" Noch nicht vollständig: Runde {', '.join(map(str, still))}." if still else ""), "ok")
+                    return redirect(url_for(".tournament", tid=saved[0][0]) if len(saved) == 1 else url_for(".tournaments"))
+                if f.get("confirm"):
+                    flash("Bitte beantworte noch die offenen Fragen.", "error")
+        except Invalid as e:
+            page = None
+            flash(str(e), "error")
+    return render_template("ergebnisse/link.html", f=f, page=page, people=people, suggested=suggested, mine=mine, asked=asked, venues=venues(), SYSTEMS=SYSTEMS)
 
 
 # --- Statistik ------------------------------------------------------------------------------

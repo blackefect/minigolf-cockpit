@@ -13,4 +13,4 @@ Alle Bausteine zeigt die App unter Verwaltung → Design.
 - **Marken** nur für Zustände, auf die man achten soll; alles andere ist ruhiger Nebentext.
 - **Je Bereich eine grüne Hauptaktion.** Löschen immer mit `confirm`.
 - **Knöpfe sagen, was passiert** („Gruppe speichern“), Meldungen sagen, wie es weitergeht.
-- **Kein JavaScript**, solange es ohne geht. Ausnahmen bisher: der Wartezustand abgeschickter Knöpfe (`ui.js`), Summe und Entwurf im Spielzettel (`ergebnisse.js`) sowie Zeichnen, Lageplan, rollender Ball und Vorschau der Bahngrafiken in den Pistenplänen (`plan-*.js`). So funktionieren Zurück, Neuladen und Lesezeichen von selbst.
+- **Kein JavaScript**, solange es ohne geht. Ausnahmen bisher: der Wartezustand abgeschickter Knöpfe (`ui.js`), schnelle Eingabe, Einfügen, Summe und Entwurf im Spielzettel (`ergebnisse.js`) sowie Zeichnen, Lageplan, rollender Ball und Vorschau der Bahngrafiken in den Pistenplänen (`plan-*.js`). So funktionieren Zurück, Neuladen und Lesezeichen von selbst.

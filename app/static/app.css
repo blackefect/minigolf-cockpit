@@ -115,7 +115,7 @@ fieldset { border: 0; min-width: 0; display: grid; gap: var(--s1); } legend { pa
 .data tbody th { position: relative; } .data a::after { content: ""; position: absolute; inset: 0 -100vw 0 0; } .scroll .data a::after { right: 0; } .data a:focus-visible { outline: 0; } .data tr:has(a:focus-visible) { outline: 2px solid var(--primary); outline-offset: -2px; } .data th > .small, .data th a > .small { display: block; } abbr { text-decoration: none; }
 
 /* Spielzettel und Scorekarte */
-.sheet { overflow-x: auto; } .sheet table { border-collapse: collapse; font-variant-numeric: tabular-nums; } .sheet th, .sheet td { padding: var(--s1) var(--s2); text-align: center; } .sheet th:first-child { padding-left: 0; text-align: left; color: var(--muted); } .sheet thead th { max-width: 110px; overflow-wrap: anywhere; vertical-align: bottom; font-size: var(--small); font-weight: 500; } .sheet tbody th { font-weight: 400; } .sheet td input { width: 60px; text-align: center; } .sheet tfoot :is(th, td) { padding-top: var(--s3); color: var(--text); font-weight: 600; }
+.sheet { list-style: none; display: grid; grid-template-columns: repeat(9, minmax(0, 72px)); gap: var(--s2); padding: 0; font-variant-numeric: tabular-nums; } .sheet label { justify-items: center; color: var(--muted); } .sheet input { padding-inline: 0; text-align: center; appearance: textfield; } .sheet ::-webkit-inner-spin-button { appearance: none; margin: 0; }
 .scores { list-style: none; display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 1px; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; font-variant-numeric: tabular-nums; }
 .scores li { display: grid; justify-items: center; gap: var(--s1); padding: var(--s2) 0; box-shadow: 1px 1px 0 var(--line); color: var(--muted); font-size: var(--tiny); } .scores b { display: grid; place-items: center; width: 36px; height: 36px; border: 2px solid transparent; border-radius: 50%; color: var(--text); font-size: 1.125rem; } .scores .ace b { border-color: var(--accent); }
 
@@ -165,7 +165,7 @@ main:has([name=hide]:checked) .run { display: none; }
   .wide-only { display: none; } .cols, .pair, .with-map { grid-template-columns: minmax(0, 1fr); } main { padding-inline: var(--s4); } .narrow .card { padding: var(--s5) var(--s4); }
   .tabs { flex-wrap: wrap; gap: 0 var(--s4); }
   .data :is(th, td) { padding-inline: var(--s2); }
-  .scores { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .scores, .sheet { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .fold thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .fold, .fold tbody { display: block; } .fold tbody tr { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); padding: var(--s3) var(--s4); } .fold tbody :is(th, td):is(*, :first-child, :last-child) { padding: 0; } .fold tbody th { position: static; flex: 1 0 100%; } .fold tr:has(.total) th { flex-basis: calc(100% - 72px); } .fold td[data-unit]:not(:empty)::after { content: " " attr(data-unit); } .fold tbody td { order: 2; color: var(--muted); font-size: var(--small); } .fold tbody td.total { order: 1; margin-left: auto; color: var(--text); font-size: var(--normal); } .fold td:empty { display: none; } .fold a::after { right: 0; }
 }
