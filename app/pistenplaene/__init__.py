@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 from app import BERLIN, baelle, db
 from app.access import can, requires
 from app.accounts import Invalid
-from app.modus import USABLE_VENUE, editable
+from app.modus import OWN, USABLE_VENUE, editable, on_side
 from app.pistenplaene import pdf, plan
 
 bp = Blueprint("pistenplaene", __name__, url_prefix="/pistenplaene")
@@ -107,7 +107,7 @@ def image(iid):
 @bp.get("/")
 @requires("pistenplaene")
 def index():
-    return render_template("pistenplaene/index.html", plans=plans_of())
+    return render_template("pistenplaene/index.html", plans=on_side(plans_of()), others=db.value(f"SELECT EXISTS (SELECT 1 FROM courses WHERE NOT {OWN})"))
 
 
 @bp.get("/<int:cid>")

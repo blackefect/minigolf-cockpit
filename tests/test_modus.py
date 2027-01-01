@@ -51,7 +51,7 @@ def test_only_admins_switch(admin, two, sql):
     assert "Ein gemeinsamer Bestand" in t and "Jeder hat seinen eigenen Bestand" in t and "Jetzt zum Shared Mode wechseln" in t
     assert "inzwischen geändert" in switch(admin, "personal") and "inzwischen geändert" in switch(admin, "x")
     assert "läuft jetzt im Shared Mode" in switch(admin, "shared") and "Jetzt zum Personal Mode wechseln" in admin.get(MODE)
-    assert "deine eigenen Einträge und was andere" in b.get("/")
+    assert "steht im jeweiligen Modul unter" in b.get("/")
 
 
 def test_personal_mode_shares_everything(two, sql):
@@ -230,12 +230,18 @@ def test_share_is_read_only(admin, two, sql):
     iid, fid = sql("SELECT id FROM plan_images")[0]["id"], sql("SELECT id FROM ball_finishes WHERE name = 'Boblack'")[0]["id"]
     b.post("/baelle/1/bearbeiten", maker="Marke", name="Ball Bodendorf", finish_id=str(fid))
     assert "Freigegeben für Eva." in give(b, " EVA ", "anlagen", "pistenplaene", "ergebnisse", "baelle") and "Für dich freigegeben: Bob (Anlagen, Pistenpläne, Ergebnismanagement, Ballverwaltung)" in e.get("/konto")
-    reads = {"/anlagen/": "von Bob", "/anlagen/1": "von Bob", "/pistenplaene/": "von Bob", "/pistenplaene/1": "von Bob", "/pistenplaene/1/bahn/1": "Hinweis", "/baelle/?q=": "von Bob", "/baelle/1": "Boblack", "/ergebnisse/": "Cup Bodendorf", "/ergebnisse/1": "Notiz Bodendorf",
-             "/ergebnisse/turniere/": "von Bob", "/ergebnisse/turniere/1": "<b>Bob</b>", "/ergebnisse/statistik": "Bob"}
+    reads = {"/anlagen/?geteilt=1": "von Bob", "/anlagen/1": "von Bob", "/pistenplaene/?geteilt=1": "von Bob", "/pistenplaene/1": "von Bob", "/pistenplaene/1/bahn/1": "Hinweis", "/baelle/?q=&geteilt=1": "von Bob", "/baelle/1": "Boblack", "/ergebnisse/?geteilt=1": "Cup Bodendorf", "/ergebnisse/1": "Notiz Bodendorf",
+             "/ergebnisse/turniere/1": "<b>Bob</b>", "/ergebnisse/statistik?geteilt=1": "Bob"}
     for path, text in reads.items():
         t = e.get(path)
         assert text in t and "earbeiten" not in t and "Duplizieren" not in t and "öschen" not in t and "Meine Runde" not in t, path
-        assert "Bodendorf" not in admin.get(path, 404 if path.rstrip("/")[-1] == "1" else 200), path                      # nur für Eva
+        assert "Bodendorf" not in admin.get(path, 200 if "geteilt" in path else 404), path                      # nur für Eva
+    for path in ("/anlagen/", "/pistenplaene/", "/baelle/", "/baelle/?q=", "/ergebnisse/", "/ergebnisse/turniere/", "/ergebnisse/statistik"):       # der eigene Bestand bleibt frei davon
+        t = e.get(path)
+        assert "Bodendorf" not in t and "Bob" not in t and ">Geteilt</a>" in t and ">Geteilt</a>" not in b.get(path), path
+    for path, back in (("/anlagen/1", "/anlagen/"), ("/pistenplaene/1", "/pistenplaene/"), ("/baelle/1", "/baelle/"), ("/ergebnisse/1", "/ergebnisse/"), ("/ergebnisse/turniere/1", "/ergebnisse/")):
+        assert f'href="{back}?geteilt=1"' in e.get(path), path
+    assert "<b>Marke</b>" in e.get("/baelle/?geteilt=1") and "Ball Bodendorf" in e.get("/baelle/?maker=Marke&geteilt=1") and "Boblack" in e.get("/baelle/?q=&geteilt=1")
     assert e.c.get("/pistenplaene/1/pdf").data.startswith(b"%PDF") and e.c.get(f"/pistenplaene/bild/{iid}").status_code == 200
     before = {t: sql(f"SELECT * FROM {t} ORDER BY 1, 2") for t in counts(sql)}
     for path in ("/anlagen/1/bearbeiten", "/anlagen/1/loeschen", "/pistenplaene/1/bearbeiten", "/pistenplaene/1/loeschen", "/pistenplaene/1/duplizieren", "/pistenplaene/1/lageplan", "/pistenplaene/1/lageplan/bild", "/pistenplaene/1/grafiken", "/pistenplaene/1/bahn/1/bearbeiten", "/pistenplaene/1/bahn/1/foto",
@@ -256,12 +262,12 @@ def test_share_is_read_only(admin, two, sql):
     assert "1 Ball importiert" in e.c.post("/baelle/import", data=data, headers=ORIGIN, follow_redirects=True).text
     fill(e, "Bodendorf")                                                                      # Gleichnamiges wird ein eigener Eintrag
     assert [r["owner_id"] for r in sql("SELECT owner_id FROM venues ORDER BY id")] == [bid, eid]
-    assert "gespeichert" in b.post("/anlagen/1/bearbeiten", name="Neuer Name") and "Neuer Name" in e.get("/anlagen/")
+    assert "gespeichert" in b.post("/anlagen/1/bearbeiten", name="Neuer Name") and "Neuer Name" in e.get("/anlagen/?geteilt=1")
     # Beenden wirkt sofort
     assert "Freigabe beendet" in b.post(f"/konto/freigaben/{eid}/beenden")
     for path in ("/anlagen/1", "/pistenplaene/1", "/baelle/1", "/ergebnisse/1", "/ergebnisse/turniere/1", f"/pistenplaene/bild/{iid}"):
         e.get(path, 404)
-    assert "Neuer Name" not in e.get("/anlagen/") and "Für dich freigegeben" not in e.get("/konto")
+    assert "Neuer Name" not in e.get("/anlagen/?geteilt=1") and "teilt gerade niemand" in e.get("/anlagen/?geteilt=1") and "Für dich freigegeben" not in e.get("/konto")
 
 
 def test_share_only_the_chosen_module(admin, two, sql):
@@ -272,15 +278,15 @@ def test_share_only_the_chosen_module(admin, two, sql):
         assert error in b.post("/konto/freigaben", **bad), bad
     assert sql("SELECT * FROM shares") == []
     give(b, "eva", "baelle")
-    assert "Ball Bodendorf" in e.get("/baelle/?q=") and "Bodendorf" not in e.get("/anlagen/") + e.get("/pistenplaene/") + e.get("/ergebnisse/")
+    assert "Ball Bodendorf" in e.get("/baelle/?q=&geteilt=1") and "Bodendorf" not in e.get("/anlagen/?geteilt=1") + e.get("/pistenplaene/?geteilt=1") + e.get("/ergebnisse/?geteilt=1")
     give(b, "eva", "ergebnisse")                                                              # ersetzt die frühere Freigabe
-    assert "Ball Bodendorf" not in e.get("/baelle/?q=") and "Bodendorf" in e.get("/ergebnisse/") and "Bodendorf" in e.get("/anlagen/1")      # die Anlage der Runden ist mit lesbar
+    assert "Ball Bodendorf" not in e.get("/baelle/?q=&geteilt=1") and "Bodendorf" in e.get("/ergebnisse/?geteilt=1") and "Bodendorf" in e.get("/anlagen/1")      # die Anlage der Runden ist mit lesbar
     e.get("/pistenplaene/1", 404)
     e.post(f"/konto/freigaben/{bid}/beenden")                                                 # nur der Besitzer beendet
     e.post(f"/konto/freigaben/{eid}/beenden")
     assert [(r["owner_id"], r["user_id"], r["module"]) for r in sql("SELECT * FROM shares")] == [(bid, eid, "ergebnisse")]
     fill(e, "Evaheim")
-    assert "Evaheim" not in b.get("/baelle/?q=") + b.get("/ergebnisse/") + b.get("/anlagen/")         # gilt nicht umgekehrt
+    assert "Evaheim" not in "".join(b.get(p + s) for p in ("/baelle/?q=", "/ergebnisse/?", "/anlagen/?") for s in ("", "&geteilt=1"))         # gilt nicht umgekehrt
 
 
 def test_share_after_switching_back_and_roles(admin, two, make, sql):
@@ -292,6 +298,27 @@ def test_share_after_switching_back_and_roles(admin, two, make, sql):
     give(b, "cem", "baelle")
     c.get("/baelle/", 403)                                                                    # ohne Recht im Modul hilft die Freigabe nicht
     switch(admin, "personal")
-    assert "Privatball" in e.get("/baelle/?q=") and "Privatball" not in admin.get("/baelle/?q=")
+    assert "Privatball" in e.get("/baelle/?q=&geteilt=1") and ">Gemeinsam</a>" in e.get("/baelle/") and "Privatball" not in e.get("/baelle/?q=") + admin.get("/baelle/?q=") + admin.get("/baelle/?q=&geteilt=1")
     e.post("/baelle/1/bearbeiten", 403, maker="x", name="y")
     assert "gelöscht" in admin.post(f"/verwaltung/benutzer/{cid}/loeschen") and len(sql("SELECT * FROM shares")) == 1
+
+
+def test_share_mixed_on_one_venue(admin, two, sql):
+    """Eigenes und Geteiltes an derselben Anlage und im selben Turnier steht getrennt."""
+    b, _, e, _ = two
+    course(b)
+    play(b, [1, 1, 1], kind="neu", tournament_name="Cup")
+    e.post("/pistenplaene/1/duplizieren")
+    play(e, [2, 2, 2], kind="1")
+    sql("UPDATE courses SET name = CASE id WHEN 1 THEN 'Bobplan' ELSE 'Evaplan' END")
+    switch(admin, "shared")
+    give(b, "eva", "anlagen", "pistenplaene", "ergebnisse")
+    t = e.get("/anlagen/1")
+    assert t.index("Evaplan") < t.index("Geteilte Pistenpläne") < t.index("Bobplan") and "Geteilte" not in b.get("/anlagen/1")
+    own, shared = e.get("/pistenplaene/"), e.get("/pistenplaene/?geteilt=1")
+    assert "Evaplan" in own and "Bobplan" not in own and "Bobplan" in shared and "Evaplan" not in shared
+    own, shared = e.get("/ergebnisse/"), e.get("/ergebnisse/?geteilt=1")
+    assert "<b>Eva</b>" in own and "<b>Bob</b>" not in own and "<b>Bob</b>" in shared and "<b>Eva</b>" not in shared
+    t = e.get("/ergebnisse/turniere/1")                                                       # mein Turnier mit voller Rangliste, Bobs Runden sind geteilt
+    assert "Cup" in e.get("/ergebnisse/turniere/") and "<b>Bob</b>" in t and "<b>Eva</b>" in t and "tournament=1&amp;player=" in t and t.count("geteilt=1") == 1
+    assert "<dt>Rekord</dt><dd>6" in e.get("/ergebnisse/2") and "<b>Bob</b>" in e.get("/ergebnisse/2")

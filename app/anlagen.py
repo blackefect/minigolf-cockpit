@@ -6,7 +6,7 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, u
 from app import db
 from app.access import can, requires
 from app.accounts import Invalid, clean_name
-from app.modus import editable
+from app.modus import OWN, editable, on_side
 from app.pistenplaene import plans_of
 
 bp = Blueprint("anlagen", __name__, url_prefix="/anlagen")
@@ -36,13 +36,14 @@ def index():
     state = request.args.get("state", "")
     found = db.rows("""SELECT v.*, (SELECT count(*) FROM courses WHERE venue_id = v.id) AS plans FROM venues v
                        WHERE %(s)s = '' OR v.state = %(s)s ORDER BY lower(v.name), lower(v.place)""", {"s": state})
-    return render_template("anlagen/index.html", venues=found, state=state, states=STATE_OPTIONS)
+    return render_template("anlagen/index.html", venues=on_side(found), others=db.value(f"SELECT EXISTS (SELECT 1 FROM venues WHERE NOT {OWN})"), state=state, states=STATE_OPTIONS)
 
 
 @bp.get("/<int:vid>")
 @requires("anlagen")
 def venue(vid):
-    return render_template("anlagen/venue.html", v=load(vid), plans=plans_of(vid) if can("pistenplaene") else [])
+    plans = plans_of(vid) if can("pistenplaene") else []
+    return render_template("anlagen/venue.html", v=load(vid), plans=[c for c in plans if editable(c)], others=[c for c in plans if not editable(c)])
 
 
 @bp.route("/neu", methods=["GET", "POST"], defaults={"vid": None})

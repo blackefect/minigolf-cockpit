@@ -73,7 +73,7 @@ Die Trennung setzt PostgreSQL mit Row Level Security durch (`015_betriebsmodus.s
 
 - **Zum Shared Mode**: Einträge ohne Besitzer (vor der Migration angelegt oder von gelöschten Konten) ordnet der Administrator vorher zu. Anlagen und Turniere anderer bleiben lesbar, solange eigene Einträge daran hängen; dann ändert sie niemand.
 - **Zurück**: Was im Shared Mode entstanden ist oder geändert wurde, trägt `private` und bleibt beim Besitzer, bis er es unter „Mein Konto“ freigibt.
-- **Freigaben**: Unter „Mein Konto“ gibt jeder seine Einträge je Modul für einzelne Konten zum Lesen frei (Tabelle `shares`, `016_freigaben.sql`). Ändern, Fassungen und neue eigene Einträge daran gibt es dabei nicht; das andere Konto braucht im Modul selbst das Recht „ansehen“.
+- **Freigaben**: Unter „Mein Konto“ gibt jeder seine Einträge je Modul für einzelne Konten zum Lesen frei (Tabelle `shares`, `016_freigaben.sql`). Ändern, Fassungen und neue eigene Einträge daran gibt es dabei nicht; das andere Konto braucht im Modul selbst das Recht „ansehen“. Listen zeigen Geteiltes nur im Reiter „Geteilt“ (`?geteilt=1`, `on_side()` und `_sides.html`).
 - Lackierungen ohne Besitzer sind die gemeinsame Auswahl für alle.
 
 ## Neues Modul

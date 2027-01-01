@@ -8,7 +8,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from app import BERLIN, arena, db
 from app.access import can, requires
 from app.accounts import Invalid, clean_name
-from app.modus import USABLE_TOURNAMENT, USABLE_VENUE, editable
+from app.modus import OWN, USABLE_TOURNAMENT, USABLE_VENUE, editable, on_side, side
 from app.pistenplaene import MAX_LANES, SYSTEMS, named
 
 bp = Blueprint("ergebnisse", __name__, url_prefix="/ergebnisse")
@@ -45,7 +45,7 @@ def load_round(rid):
 
 
 def venues(where=USABLE_VENUE):
-    """Anlagen zur Auswahl; mit where="true" auch solche, an denen nur Freigegebenes hängt."""
+    """Anlagen zur Auswahl, ohne Angabe die für eigene Einträge."""
     return [(v["id"], ", ".join(t for t in (v["name"], v["place"]) if t)) for v in db.rows(f"SELECT id, name, place FROM venues WHERE {where} ORDER BY lower(name), lower(place)")]
 
 
@@ -161,12 +161,20 @@ def filtered():
             a[k] = ""
     cond = [f"{sql} %({k})s" for k, sql in (("player", "r.player_id ="), ("venue", "r.venue_id ="), ("system", "r.system ="), ("tournament", "r.tournament_id ="), ("kind", "r.kind ="),
                                             ("from", "r.played_on >="), ("to", "r.played_on <=")) if a[k]]
-    return a, find_rounds("WHERE " + " AND ".join(cond) if cond else "", a)
+    return a, on_side(find_rounds("WHERE " + " AND ".join(cond) if cond else "", a))
+
+
+def others():
+    """Teilt jemand Runden oder Turniere mit mir?"""
+    return db.value(f"SELECT EXISTS (SELECT 1 FROM rounds WHERE NOT {OWN}) OR EXISTS (SELECT 1 FROM tournaments WHERE {USABLE_TOURNAMENT} IS NOT TRUE)")
 
 
 def filter_options():
-    return {"players": [(p["id"], p["name"]) for p in db.rows("SELECT id, name FROM users u WHERE EXISTS (SELECT 1 FROM rounds WHERE player_id = u.id) ORDER BY lower(name), id")],
-            "venues": venues("true"), "SYSTEMS": SYSTEMS, "tournaments": [(t["id"], t["name"]) for t in db.rows("SELECT id, name FROM tournaments ORDER BY start_on DESC, id DESC")], "KINDS": KINDS}
+    """Auswahl für die Filter im gewählten Reiter."""
+    here = f"NOT {OWN}" if side() else OWN
+    shared = lambda key: f"id IN (SELECT {key} FROM rounds WHERE {here})"
+    return {"others": others(), "players": [(p["id"], p["name"]) for p in db.rows(f"SELECT id, name FROM users WHERE {shared('player_id')} ORDER BY lower(name), id")],
+            "venues": venues(shared("venue_id") if side() else USABLE_VENUE), "SYSTEMS": SYSTEMS, "tournaments": [(t["id"], t["name"]) for t in db.rows(f"SELECT id, name FROM tournaments WHERE {shared('tournament_id') if side() else USABLE_TOURNAMENT} ORDER BY start_on DESC, id DESC")], "KINDS": KINDS}
 
 
 # --- Runden ---------------------------------------------------------------------------------
@@ -175,7 +183,7 @@ def filter_options():
 @requires("ergebnisse")
 def index():
     a, found = filtered()
-    return render_template("ergebnisse/index.html", rounds=found, a=a, **filter_options())
+    return render_template("ergebnisse/index.html", rounds=found, a=a, shared_tournaments=load_tournaments(f"{USABLE_TOURNAMENT} IS NOT TRUE") if side() else [], **filter_options())
 
 
 @bp.get("/<int:rid>")
@@ -188,7 +196,7 @@ def round_(rid):
     mates = [x for x in same if x["player_id"] != r["player_id"] and all(x[k] == r[k] for k in ("played_on", "tournament_id", "tournament_round"))]
     lanes = [{"nr": i + 1, "strokes": s, "average": sum(x["strokes"][i] for x in own) / len(own)} for i, s in enumerate(r["strokes"])]
     return render_template("ergebnisse/round.html", r=r, lanes=lanes, mates=sorted(mates, key=lambda x: (x["total"], x["player"].lower())), runs=len(own),
-                           place=1 + sum(x["total"] < r["total"] for x in own), best=min(x["total"] for x in own), record=min(x["total"] for x in same), KINDS=KINDS)
+                           place=1 + sum(x["total"] < r["total"] for x in own), best=min(x["total"] for x in own), record=min(x["total"] for x in same if editable(x) == editable(r)), KINDS=KINDS)
 
 
 @bp.route("/neu", methods=["GET", "POST"])
@@ -315,11 +323,14 @@ def standings(t):
     return table
 
 
+def load_tournaments(where):
+    return [load_tournament(t["id"]) for t in db.rows(f"SELECT id FROM tournaments WHERE {where} ORDER BY start_on DESC, id DESC")]
+
+
 @bp.get("/turniere/")
 @requires("ergebnisse")
 def tournaments():
-    found = [load_tournament(t["id"]) for t in db.rows("SELECT id FROM tournaments ORDER BY start_on DESC, id DESC")]
-    return render_template("ergebnisse/tournaments.html", tournaments=found, venues=venues())
+    return render_template("ergebnisse/tournaments.html", tournaments=load_tournaments(USABLE_TOURNAMENT), venues=venues(), others=others())
 
 
 @bp.get("/turniere/<int:tid>")
@@ -327,7 +338,7 @@ def tournaments():
 def tournament(tid):
     t = load_tournament(tid)
     open = missing(t) if usable(t) else []
-    return render_template("ergebnisse/tournament.html", t=t, open=open if g.user["id"] in dict(t["players"]) else open[:1])
+    return render_template("ergebnisse/tournament.html", t=t, mine=usable(t), open=open if g.user["id"] in dict(t["players"]) else open[:1])
 
 
 @bp.route("/turniere/neu", methods=["GET", "POST"], defaults={"tid": None})

@@ -37,6 +37,10 @@
 {# Scorekarte einer Runde: 9 Bahnen je Reihe, Asse eingekreist #}
 {% macro scorecard(lanes) %}<ol class="scores">{% for b in lanes %}<li{% if b.strokes == 1 %} class="ace"{% endif %}><span><span class="hide">Bahn </span>{{ b.nr }}</span><b>{{ b.strokes }}</b><span>Ø {{ b.average|schnitt }}</span></li>{% endfor %}</ol>{% endmacro %}
 
+{# Reiter „Geteilt“ (_sides.html): bleibt beim Filtern erhalten; Hinweis, wenn er leer ist #}
+{% macro keep_side(side) %}{% for k, v in side.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endmacro %}
+{% macro nothing_shared() %}<div class="empty"><p class="muted">Hier teilt gerade niemand etwas mit dir.</p></div>{% endmacro %}
+
 {# Rückfrage vor dem Löschen, ohne JavaScript: der erste Klick klappt nur auf #}
 {% macro confirm(label, text, action, yes) %}
 <details class="confirm"><summary class="btn">{{ label }}</summary><div><p>{{ text }}</p><form method="post" action="{{ action }}">{{ button(yes, 'danger') }}</form></div></details>{% endmacro %}

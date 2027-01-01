@@ -11,7 +11,7 @@ from flask import Blueprint, Response, abort, flash, redirect, render_template, 
 from app import BERLIN, db
 from app.access import can, requires
 from app.accounts import Invalid, clean_name
-from app.modus import editable
+from app.modus import OWN, editable, side
 
 bp = Blueprint("baelle", __name__, url_prefix="/baelle")
 
@@ -43,9 +43,9 @@ def load(bid):
 
 
 def lines():
-    """Jeder Ball als eine Zeile Text, zum Einfügen in die Pistenpläne."""
+    """Jeder eigene Ball als eine Zeile Text, zum Einfügen in die Pistenpläne."""
     out = []
-    for b in db.rows(SELECT + " ORDER BY lower(b.maker), lower(b.series), lower(b.name), b.id"):
+    for b in db.rows(SELECT + " WHERE app_sees(b.owner_id, b.private) ORDER BY lower(b.maker), lower(b.series), lower(b.name), b.id"):
         facts = [f"{number(b[k])} {NUMBERS[k][1]}" for k in RANGES if b[k] is not None] + [b[k] for k in ("size", "finish") if b[k]]
         out.append(" ".join(filter(None, (b["maker"], b["series"], b["name"]))) + (f" ({', '.join(facts)})" if facts else ""))
     return list(dict.fromkeys(out))
@@ -95,9 +95,9 @@ def clean(f):
             "bought": clean_date(f.get("bought")), **{k: clean_number(f.get(k), *rule) for k, rule in NUMBERS.items()}}
 
 
-def known(column):
+def known(column, where=OWN):
     """Bereits benutzte Hersteller oder Serien."""
-    return [r[column] for r in db.rows(f"SELECT {column} FROM balls WHERE {column} <> '' GROUP BY {column} ORDER BY lower({column}), {column}")]
+    return [r[column] for r in db.rows(f"SELECT {column} FROM balls WHERE {where} AND {column} <> '' GROUP BY {column} ORDER BY lower({column}), {column}")]
 
 
 def ranges(args):
@@ -118,18 +118,20 @@ def ranges(args):
 def index():
     """Ohne Suche geht es wie im Katalog hinein: Hersteller, dann Serien, dann Bälle. Sobald q in der Adresse steht, kommen gleich die Bälle."""
     a = {k: request.args.get(k, "").strip() for k in ("q", "maker", "series", "size", "finish", "sort", *(f"{k}_{end}" for k in RANGES for end in ("min", "max")))}
-    page = {"a": a, "total": db.value("SELECT count(*) FROM balls"), "makers": [(x, x) for x in known("maker")], "series": [(x, x) for x in known("series")], "finishes": choices(), "NUMBERS": NUMBERS, "RANGES": RANGES, "SIZES": [(x, x) for x in SIZES],
+    here = f"NOT {OWN}" if side() else OWN
+    page = {"a": a, "total": db.value(f"SELECT count(*) FROM balls WHERE {here}"), "others": db.value(f"SELECT EXISTS (SELECT 1 FROM balls WHERE NOT {OWN})"), "makers": [(x, x) for x in known("maker", here)], "series": [(x, x) for x in known("series", here)],
+            "finishes": [(x["id"], x["name"]) for x in db.rows("SELECT id, name FROM ball_finishes ORDER BY lower(name)")] if side() else choices(), "NUMBERS": NUMBERS, "RANGES": RANGES, "SIZES": [(x, x) for x in SIZES],
             "browse": "q" not in request.args, "filtered": any(v for k, v in a.items() if k != "q") and "q" in request.args}
     if page["browse"] and not any(v for k, v in a.items() if k != "maker"):
         level = "series" if a["maker"] else "maker"
-        groups = db.rows(f"SELECT {level} AS name, count(*) AS n FROM balls WHERE %(m)s = '' OR maker = %(m)s GROUP BY {level} ORDER BY n DESC, lower({level}), {level}", {"m": a["maker"]})
+        groups = db.rows(f"SELECT {level} AS name, count(*) AS n FROM balls WHERE {here} AND (%(m)s = '' OR maker = %(m)s) GROUP BY {level} ORDER BY n DESC, lower({level}), {level}", {"m": a["maker"]})
         if level == "maker" or len(groups) > 1:
             return render_template("baelle/index.html", groups=groups, level=level, **page)
     like = "%" + a["q"].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     limits = ranges(a)
     where = "".join(f" AND b.{k} {op} %({k}_{end})s" for k in RANGES for end, op in (("min", ">="), ("max", "<=")) if limits[f"{k}_{end}"] is not None)
     order = f"b.{a['sort']}, " if a["sort"] in RANGES else "array_position(%(sizes)s, b.size), " if a["sort"] == "size" else ""
-    found = db.rows(SELECT + f""" WHERE concat_ws(' ', b.maker, b.series, b.name) ILIKE %(like)s AND (%(maker)s = '' OR b.maker = %(maker)s)
+    found = db.rows(SELECT + f""" WHERE b.id IN (SELECT id FROM balls WHERE {here}) AND concat_ws(' ', b.maker, b.series, b.name) ILIKE %(like)s AND (%(maker)s = '' OR b.maker = %(maker)s)
                        AND (%(series)s = '' OR b.series = %(only)s) AND (%(finish)s = '' OR b.finish_id::text = %(finish)s) AND (%(size)s = '' OR b.size = %(size)s){where}
                        ORDER BY {order}lower(b.maker), lower(b.series), lower(b.name), b.id""", {**a, **limits, "sizes": list(SIZES), "like": like, "only": "" if a["series"] == NO_SERIES else a["series"]})
     return render_template("baelle/index.html", balls=found, **page)

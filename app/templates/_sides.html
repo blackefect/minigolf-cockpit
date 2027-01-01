@@ -1,0 +1,2 @@
+{# Reiter eines Moduls: eigener Bestand und was andere teilen. Ohne Geteiltes (others) entfallen sie #}
+{% if others or side %}<nav class="tabs" aria-label="Bestand">{% for s, label in (({}, 'Eigene' if shared else 'Gemeinsam'), ({'geteilt': 1}, 'Geteilt')) %}<a href="{{ url_for('.index', **s) }}"{% if s == side %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>{% endif %}

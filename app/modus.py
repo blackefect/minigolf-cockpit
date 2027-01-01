@@ -1,5 +1,5 @@
 """Betriebsmodus der ganzen App und Freigaben zwischen Konten. Wer was sieht, setzt die Datenbank durch (migrations/015_betriebsmodus.sql, 016_freigaben.sql, db.py)."""
-from flask import g
+from flask import g, request
 
 from app import db, settings
 from app.access import MODULES, can
@@ -10,6 +10,7 @@ MODES = {"personal": "Personal Mode", "shared": "Shared Mode"}
 OWNED = {"venues": "Anlagen", "courses": "Pistenpläne", "tournaments": "Turniere", "rounds": "Runden", "balls": "Bälle", "ball_finishes": "Lackierungen"}
 
 
+OWN = "app_sees(owner_id, private) IS TRUE"           # wie editable(), in SQL
 # Woran eigene Einträge hängen dürfen. Nur Freigegebenes ist lesbar, aber nicht wählbar: sonst könnte der Besitzer es nicht mehr ändern
 USABLE_VENUE = "(app_sees(owner_id, private) OR uses_venue(id))"
 USABLE_TOURNAMENT = "(app_sees(owner_id, private) OR uses_tournament(id))"
@@ -101,3 +102,19 @@ def from_other(row):
     if "sharers" not in g:
         g.sharers = {uid: name for uid, name, _ in shares(False)}
     return f"von {g.sharers[row['owner_id']]}" if row["owner_id"] in g.sharers else ""
+
+
+# Listen zeigen Geteiltes getrennt vom eigenen Bestand: im Reiter „Geteilt“, in der Adresse ?geteilt=1
+
+def side():
+    """Der gewählte Reiter als Teil der Adresse."""
+    return {"geteilt": 1} if "geteilt" in request.args else {}
+
+
+def side_of(row):
+    """Der Reiter, in dem dieser Eintrag steht."""
+    return {} if editable(row) else {"geteilt": 1}
+
+
+def on_side(rows):
+    return [r for r in rows if side_of(r) == side()]
