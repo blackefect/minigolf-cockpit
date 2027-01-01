@@ -43,6 +43,7 @@ Ein Pistenplan gehört zu genau einer Anlage; eine Anlage kann mehrere haben, zu
 - **Grafik**: Bei Beton bekommt jede Bahn von 1 bis 18 gleich ihre Normbahn. Wo die Norm es erlaubt, lässt sie sich spiegeln. Bei Miniaturgolf (alle 30 Normbahnen), Filz (alle 32), Klein- und Großcobigolf (je 18) wählt man die Grafiken nach dem Anlegen auf einer Seite für alle Bahnen aus, weil die Reihenfolge frei ist. Ein eigenes Foto geht immer.
 - **Fassungen**: Jedes Speichern bleibt erhalten (die letzten 50 je Bahn) und lässt sich zurückholen.
 - **Lageplan**: eigenes Bild, auf dem die Bahnnummern liegen.
+- **Duplizieren**: legt eine eigenständige Kopie mit allen Bahnen, Läufen, Fotos und dem Lageplan an. Ihre Fassungen beginnen neu.
 - **PDF**: der ganze Plan zum Drucken, erzeugt auf dem Server.
 
 Aufbau: `plan.py` prüft und rechnet, `pdf.py` zeichnet das PDF, `static/plan-*.js` die Bedienung im Browser. Beton-, Miniaturgolf-, Filz- und Großcobigolfbahnen zeichnet `python3 tools/bahnen.py` nach den Normungsbestimmungen S 11, S 12, S 13 und S 15 des DMV; Maße, Abschlag und Loch stehen in `bahnen.json`. Editor und Kleincobigolf-Grafiken (Schlüssel `cobigolf`) stammen aus [cobigolf-pistenplan](https://github.com/blackefect/cobigolf-pistenplan). Die Kurven rechnen Python und JavaScript getrennt; ein Browsertest vergleicht beide. Fotos werden verkleinert, von Metadaten befreit und in der Datenbank gespeichert. Die Schrift Nunito steht unter der SIL Open Font License (`app/pistenplaene/fonts/`).

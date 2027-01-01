@@ -300,6 +300,33 @@ def test_migration_keeps_old_plans(app, sql):
     assert sql("SELECT module, role_id FROM group_roles ORDER BY module") == [{"module": "anlagen", "role_id": 1}, {"module": "pistenplaene", "role_id": 1}]
 
 
+def test_duplicate(admin, sql):
+    """Die Kopie ist vollständig und unabhängig vom Original, auch bei gemeinsam genutzten Bildern."""
+    course(admin, name="Turnier")
+    save(admin, 1, runs=[run()], notes="Achtung", lane_name="Start")
+    upload(admin, image((400, 400)), nr=2)
+    admin.c.post(P + "/1/lageplan/bild", data={"photo": (io.BytesIO(image((800, 600))), "x.jpg")}, headers=ORIGIN)
+    admin.post(P + "/1/lageplan", places='{"1": [100, 200]}')
+    admin.post(P + "/1/bearbeiten", venue="1", system="beton", count="18", name="Turnier", notes="Notiz", source="Quelle")
+    t = admin.post(P + "/1/duplizieren")
+    assert "Pistenplan dupliziert" in t and 'value="Turnier (Kopie)"' in t
+    part = "SELECT nr, name, notes, drawing, runs, target, image_id, art, map_x, map_y FROM lanes WHERE course_id = %s ORDER BY nr"
+    whole = "SELECT venue_id, system, notes, source, map_id FROM courses WHERE id = %s"
+    before = sql(part, 1)
+    assert sql(part, 2) == before and len(before) == 18 and sql(whole, 1) == sql(whole, 2)
+    assert [(v["nr"], v["remark"]) for v in sql("SELECT * FROM lane_versions WHERE course_id = 2 ORDER BY nr")] == [(1, "kopiert"), (2, "kopiert")]
+    admin.post(P + "/2/bahn/1/bearbeiten", version="1", notes="Anders", runs="[]")
+    admin.post(P + "/2/bahn/2/foto", remove="1")
+    assert sql(part, 1) == before
+    admin.post(P + "/1/loeschen")                                                             # Bilder bleiben, solange die Kopie sie braucht
+    assert sql("SELECT count(*) AS n FROM plan_images")[0]["n"] == 2 and 'aria-label="Lageplan"' in admin.get(P + "/2")
+    admin.post(P + "/2/loeschen")
+    assert sql("SELECT count(*) AS n FROM plan_images")[0]["n"] == 0
+    course(admin, name="x" * 80)
+    assert "x" * 72 + " (Kopie)" in admin.post(P + "/3/duplizieren")
+    admin.post(P + "/9/duplizieren", 404)
+
+
 def test_rights(admin, make, browser, sql):
     course(admin)
     upload(admin, image((400, 400)))
@@ -312,11 +339,11 @@ def test_rights(admin, make, browser, sql):
     gid = group(admin, sql, "G", [uid], pistenplaene="Lesen")
     for p in ("/", "/1", "/1/bahn/1", img):
         r = b.c.get(P + p)
-        assert r.status_code == 200 and b"earbeiten" not in r.data and b"Pistenplan anlegen" not in r.data and b"/anlagen/" not in r.data
+        assert r.status_code == 200 and b"earbeiten" not in r.data and b"Duplizieren" not in r.data and b"Pistenplan anlegen" not in r.data and b"/anlagen/" not in r.data
     assert b.c.get(P + "/1/pdf").data.startswith(b"%PDF")
     for p in ("/neu", "/1/bahn/1/fassungen", "/1/lageplan"):
         b.get(P + p, 403)
-    for p in ("/neu", "/1/bearbeiten", "/1/bahn/1/bearbeiten", "/1/bahn/1/foto", "/1/bahn/1/fassungen/1", "/1/lageplan", "/1/lageplan/bild", "/1/bahn/1/grafik", "/1/loeschen"):
+    for p in ("/neu", "/1/bearbeiten", "/1/bahn/1/bearbeiten", "/1/bahn/1/foto", "/1/bahn/1/fassungen/1", "/1/lageplan", "/1/lageplan/bild", "/1/bahn/1/grafik", "/1/loeschen", "/1/duplizieren"):
         b.post(P + p, 403, **edit)
     role = sql("SELECT id FROM roles WHERE name = 'Bearbeiten'")[0]["id"]
     admin.post(f"/verwaltung/gruppen/{gid}", name="G", members=[uid], role_pistenplaene=role)

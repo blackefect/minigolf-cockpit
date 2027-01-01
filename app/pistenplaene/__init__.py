@@ -172,6 +172,25 @@ def course_edit(cid):
     return render_template("pistenplaene/course_edit.html", c=c, cid=cid, f=f, lanes=lanes, venues=venues, SYSTEMS=SYSTEMS, MAX_LANES=MAX_LANES)
 
 
+@bp.post("/<int:cid>/duplizieren")
+@requires("pistenplaene", "anlegen")
+def course_copy(cid):
+    """Eigenständige Kopie mit allen Bahnen und dem Lageplan. Bilder ändern sich nie, beide Pläne teilen sie sich; die Fassungen beginnen mit der Kopie neu."""
+    c = load_course(cid)
+    new = db.value("INSERT INTO courses (name, venue_id, system, notes, source, map_id) SELECT %s, venue_id, system, notes, source, map_id FROM courses WHERE id = %s RETURNING id",
+                   (f"{c['label'][:72]} (Kopie)", cid))
+    db.run("""INSERT INTO lanes (course_id, nr, name, notes, drawing, runs, target, image_id, art, map_x, map_y, changed, changed_by)
+              SELECT %s, nr, name, notes, drawing, runs, target, image_id, art, map_x, map_y, CASE WHEN changed IS NOT NULL THEN now() END, CASE WHEN changed IS NOT NULL THEN %s::int END
+              FROM lanes WHERE course_id = %s""", (new, g.user["id"], cid))
+    db.run("""INSERT INTO lane_versions (course_id, nr, author, remark, notes, drawing, runs, target, image_id, art)
+              SELECT course_id, nr, %s, 'kopiert', notes, drawing, runs, target, image_id, art FROM lanes WHERE course_id = %s AND changed IS NOT NULL""", (g.user["name"], new))
+    if can("pistenplaene", "bearbeiten"):
+        flash("Pistenplan dupliziert. Hier kannst du der Kopie einen Namen geben oder sie einer anderen Anlage zuordnen.", "ok")
+        return redirect(url_for(".course_edit", cid=new))
+    flash("Pistenplan dupliziert.", "ok")
+    return redirect(url_for(".course", cid=new))
+
+
 @bp.post("/<int:cid>/loeschen")
 @requires("pistenplaene", "loeschen")
 def course_delete(cid):

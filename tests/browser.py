@@ -142,6 +142,8 @@ with sync_playwright() as p:
     # Ergebnisse: jeder für sich, schnelle Eingabe, Einfügen, Entwurf übersteht Neuladen, Turnier mit Rangliste, Statistik
     total=g.locator("[data-sum]"); cell=lambda q,n: q.locator(f"[name=s_{n}]")
     def paste(q,n,text): cell(q,n).evaluate("(e,t)=>{const d=new DataTransfer();d.setData('text/plain',t);const p=new ClipboardEvent('paste',{bubbles:true,cancelable:true});Object.defineProperty(p,'clipboardData',{value:d});e.dispatchEvent(p)}",text)
+    g.goto(URL+"/pistenplaene/1"); n=g.locator(".tiles .run").count(); assert n; g.screenshot(path=f"/out/{ENG}-duplizieren.png"); g.set_viewport_size({"width":390,"height":844}); g.screenshot(path=f"/out/{ENG}-duplizieren-handy.png"); g.set_viewport_size({"width":1280,"height":860})
+    g.click("text=Duplizieren"); expect(g.locator(".note.ok")).to_contain_text("dupliziert"); g.screenshot(path=f"/out/{ENG}-kopie.png"); g.fill("[name=name]","Zweiter Plan"); g.click("text=Pistenplan speichern"); expect(g.locator("h1")).to_have_text("Godesberg · Zweiter Plan"); expect(g.locator(".tiles .run")).to_have_count(n)
     g.goto(URL+"/pistenplaene/1"); g.click(".head a:has-text('Ergebnisse')"); expect(g.locator("main")).to_contain_text("Keine Runde passt")
     g.goto(URL+"/ergebnisse/neu"); g.select_option("[name=venue_id]","1"); g.select_option("[name=system]","beton"); g.click("text=Weiter zum Spielzettel"); expect(cell(g,1)).to_be_focused()
     g.keyboard.type("111"); expect(cell(g,4)).to_be_focused(); g.keyboard.type("9x"); expect(cell(g,4)).to_have_value(""); g.keyboard.type("2222"); expect(total).to_have_text("11 auf 7 von 18 Bahnen"); g.keyboard.press("Backspace"); expect(cell(g,7)).to_be_focused(); expect(cell(g,7)).to_have_value("")
