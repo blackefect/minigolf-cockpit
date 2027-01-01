@@ -63,7 +63,7 @@ def put(lane, run, field, label, value):
     if field == "title":
         lane["name"] = lane["name"] or value
     elif field == "notes":
-        if value not in lane["notes"].split("\n"):                      # steht in Tabellen oft in jeder Zeile der Bahn
+        if f"\n{value}\n" not in f"\n{lane['notes']}\n":              # steht in Tabellen oft in jeder Zeile der Bahn
             join(lane, "notes", value)
     elif field == "farbe" and plain(value) in COLOR_WORDS:
         run["farbe"] = COLOR_WORDS[plain(value)]
@@ -76,7 +76,9 @@ def put(lane, run, field, label, value):
 def read_table(text, book):
     (_, head), *rows = table(text)
     fields = [key(h) for h in head]
-    nr_at = next(i for i, h in enumerate(head) if key(h) == "nr" and not re.search(r"\d", h))
+    nr_at = next((i for i, h in enumerate(head) if key(h) == "nr" and not re.search(r"\d", h)), None)
+    if nr_at is None:
+        raise Invalid("In der ersten Zeile ist die Spalte „Bahn“ nicht zu erkennen. Enthält eine Überschrift Komma oder Semikolon, lass es bitte weg.")
     lane = None
     for line, cells in rows:
         nr = re.fullmatch(r"\D*?(\d{1,3})\.?", cells[nr_at]) if len(cells) > nr_at else None
@@ -152,6 +154,7 @@ def read_text(text, book):
             into = None
         else:
             put(lane, {} if into in ("title", "notes") else current(), into or "text", "Farbe", line)
+            into = None if into == "title" else into                    # ein Name ist nur eine Zeile lang
     if lane:
         close()
 

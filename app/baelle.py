@@ -171,7 +171,7 @@ def edit(bid):
 def decode(raw):
     """Textdatei aus Excel, Numbers, LibreOffice oder einem Editor."""
     try:
-        text = raw.decode("utf-8-sig")
+        text = raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig")       # UTF-16: „Unicode-Text“ aus Excel
     except UnicodeDecodeError:
         text = raw.decode("cp1252", "replace")                          # Excel unter Windows
     return re.sub(r"\A\s*sep=.\r?\n", "", text)
@@ -184,7 +184,7 @@ def plain(text):
 
 def table(text):
     """CSV mit Semikolon, Komma oder Tabulator: [(Zeilennummer, Zellen)] ohne leere Zeilen."""
-    rows = csv.reader(io.StringIO(text, newline=""), delimiter=max(";,\t", key=text.strip().splitlines()[0].count))
+    rows = csv.reader(io.StringIO(text, newline=""), delimiter=max("\t;,", key=text.strip().splitlines()[0].count))
     try:
         return [(rows.line_num, cells) for row in rows if any(cells := [v.strip() for v in row])]
     except csv.Error:

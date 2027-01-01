@@ -38,6 +38,12 @@ def test_table():
                        ("Bahn;Ball\n1;A;B", "Zeile 2: Mehr Werte"), ("Bahn;Ball\n", "keine Bahn zu erkennen"), (b"PK\0\0", "keine Excel")):
         with pytest.raises(Invalid, match=error):
             read(bad)
+    assert lanes("Bahn\tBälle, Temperatur\n1\tA")[1]["runs"] == [{"mehr": [{"k": "Bälle, Temperatur", "v": "A"}]}]      # Komma in der Überschrift
+    with pytest.raises(Invalid, match="Spalte „Bahn“ nicht zu erkennen"):
+        read("Bahn\tHinweise (a, b, c)\n1\tx")
+    assert lanes('Bahn;Hinweis;Ball\n1;"a\nb";A\n1;"a\nb";B\n1;b;C')[1]["notes"] == "a\nb"                         # mehrzeilig und wiederholt
+    for code in ("utf-16", "utf-8-sig"):
+        assert lanes("Bahn\tBall\n1\tÄ".encode(code))[1]["runs"][0]["baelle"] == "Ä"                              # „Unicode-Text“ aus Excel
 
 
 def test_text():
@@ -74,6 +80,7 @@ langsam""")
         5: {"name": "", "notes": "", "runs": [{"mehr": [], "baelle": "C"}]}, 6: {"name": "", "notes": "", "runs": [{"mehr": [], "farbe": "#007FD0", "text": "Achtung:\nlangsam"}]}}
     found = lanes("1. Pyramiden\nBall: A\n2) Gerade\nerst:\n1. links\n2. rechts\n3\nBall: 3D\n")                       # nur Nummern; eine Aufzählung in Bahn 2 bleibt dort
     assert list(found) == [1, 2, 3] and found[1]["name"] == "Pyramiden" and found[2]["runs"][0]["text"] == "erst:\n1. links\n2. rechts" and found[3]["runs"][0]["baelle"] == "3D"
+    assert lanes("Bahn 1\nBahnname:\nPyramide\nÜber die Bande\nins Loch.")[1] == {"name": "Pyramide", "notes": "", "runs": [{"mehr": [], "text": "Über die Bande\nins Loch."}]}
     long = "x" * 70
     assert lanes(f"Bahn 1: {long}\nBall: A")[1] == {"name": "", "notes": "", "runs": [{"mehr": [], "baelle": "A", "text": long}]}
     assert lanes("Bahn 1 - 3D Ball")[1]["runs"][0]["text"] == "3D Ball" and lanes("Bahn 1\nBall: A\nBahn 1\nBall: B")[1]["runs"] == [{"mehr": [], "baelle": "A"}, {"mehr": [], "baelle": "B"}]
