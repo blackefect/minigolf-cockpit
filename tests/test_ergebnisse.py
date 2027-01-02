@@ -55,7 +55,7 @@ def test_round(admin, bob, sql):
     t = admin.post(E + "/1/bearbeiten", played_on=str(TODAY), kind="neu", tournament_name="Cup", **sheet([7, 7, 7]))
     assert "<h1>Ada Admin: 21</h1>" in t and "Turnier, Runde 1" in t and ">Cup</a>" in t and "Mitspieler" not in t
     t = admin.get(E + "/1/bearbeiten")
-    assert t.count('value="7"') == 3 and "data-draft" not in t
+    assert t.count('required value="7"') == 3 and "data-draft" not in t
     assert "Runde von Ada Admin gelöscht" in admin.post(E + "/1/loeschen")
     for p in ("/1", "/1/bearbeiten", "/99999999999999999999"):
         admin.get(E + p, 404)
