@@ -3,7 +3,7 @@
 Alle Bausteine zeigt die App unter Administration → Design.
 
 - **Werte** (Farben, Abstände, Größen) stehen nur am Anfang von `app/static/app.css`. Farben immer als Paar für hell und dunkel.
-- **Bausteine** stehen in `app/templates/ui.html`: `head`, `crumbs`, `field`, `select`, `choice`, `dot`, `check`, `score`, `keypad`, `scorecard`, `icon`, `button`, `link`, `badge`, `status`, `confirm`. Seiten schreiben keine eigenen Felder oder Knöpfe und kein `style=`.
+- **Bausteine** stehen in `app/templates/ui.html`: `head`, `crumbs`, `field`, `select`, `choice`, `dot`, `check`, `score`, `keypad`, `scorecard`, `icon`, `button`, `link`, `badge`, `status`, `confirm`. `score` mit `player` steht in der Tabelle `.sheet.team` (Spielzettel für mehrere, Spalte je Spieler). Seiten schreiben keine eigenen Felder oder Knöpfe und kein `style=`.
 - **Fehlt ein Baustein**, kommt er in `ui.html`, `app.css` und auf die Design-Seite.
 - **Schrift** Geist und **Zeichen** von Lucide liegen im Projekt (`static/fonts/`, `templates/icons.html`). Zeichen nur in der Navigation, bei Meldungen und an Knöpfen ohne Platz für Text.
 - **Abstände** im 8-Punkt-Raster mit halben Schritten (`--s1` bis `--s7`).

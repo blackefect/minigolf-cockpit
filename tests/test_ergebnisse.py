@@ -66,7 +66,8 @@ def test_only_own_rounds(admin, bob, sql):
     venue(admin)
     b, uid = bob
     play(admin, [1, 2, 3])
-    play(b, [2, 2, 2], query="&player=1", player="1", player_id="1", **{"s_1_1": "1"})
+    play(b, [2, 2, 2], query="&player=1", status=403)
+    play(b, [2, 2, 2], player="1", player_id="1", **{"s_1_1": "1"})
     assert [r["player_id"] for r in sql("SELECT * FROM rounds ORDER BY id")] == [1, uid]
     t = b.get(E + "/1")
     assert "Runde bearbeiten" not in t and "Runde löschen" not in t and "Runde bearbeiten" in b.get(E + "/2")

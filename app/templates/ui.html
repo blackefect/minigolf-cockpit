@@ -26,9 +26,9 @@
 {% macro check(name, label, checked=false, value='1', hint='', disabled=false) %}
 <label class="check"><input type="checkbox" name="{{ name }}" value="{{ value }}"{{ ' checked' if checked }}{{ ' disabled' if disabled }}{{ kwargs|xmlattr }}><span>{{ label }}{% if hint %}<small>{{ hint }}</small>{% endif %}</span></label>{% endmacro %}
 
-{# Schläge auf einer Bahn, Feld im Spielzettel (.sheet) #}
+{# Schläge auf einer Bahn, Feld im Spielzettel (.sheet); mit player in der Tabelle für mehrere (.team), dort steht die Bahn schon am Rand #}
 {% macro keypad() %}<div class="keys" role="group" aria-label="Schläge">{% for n in range(1, 8) %}{{ button(n, '', type='button', value=n) }}{% endfor %}{{ button('Löschen', '', type='button', value='') }}</div>{% endmacro %}
-{% macro score(name, nr, value='') %}<label class="field"><span><span class="hide">Bahn </span>{{ nr }}</span><input name="{{ name }}" type="number" inputmode="numeric" min="1" max="7" required value="{{ value }}"{{ kwargs|xmlattr }}></label>{% endmacro %}
+{% macro score(name, nr, value='', player='') %}<label class="field">{% if player %}<span class="hide">{{ player }}, Bahn {{ nr }}</span>{% else %}<span><span class="hide">Bahn </span>{{ nr }}</span>{% endif %}<input name="{{ name }}" type="number" inputmode="numeric" min="1" max="7" required value="{{ value }}"{{ kwargs|xmlattr }}></label>{% endmacro %}
 
 {% macro button(label, kind='primary') %}<button class="btn {{ kind }}"{{ kwargs|xmlattr }}>{{ label }}</button>{% endmacro %}
 {% macro link(label, href, kind='') %}<a class="btn {{ kind }}" href="{{ href }}">{{ label }}</a>{% endmacro %}

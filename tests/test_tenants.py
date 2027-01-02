@@ -470,3 +470,66 @@ def test_pdf_import_stays_in_its_workspace(team, sql):
     assert sql("SELECT DISTINCT tenant_id FROM courses") == sql("SELECT DISTINCT tenant_id FROM plan_images") == [{"tenant_id": 1}]
     send_pdf(b, book("red"), path="/tenant/1/pistenplaene/import")
     assert "sind gelöscht" in b.post("/tenants/1/loeschen", name="Team") and not sql("SELECT * FROM plan_imports")
+
+
+# --- Runden für mehrere Spieler -----------------------------------------------------------------
+
+def sheets(**strokes):
+    """p7=[1, 2] → Felder des Spielzettels für Konto 7."""
+    return {f"s_{p[1:]}_{nr}": s for p, found in strokes.items() for nr, s in enumerate(found, 1)}
+
+
+def test_rounds_for_several_players(admin, team, sql):
+    b, bid, e, eid, k, kid = team
+    one = In(b, 1)
+    one.post("/anlagen/neu", name="Bodendorf", place="Bonn")
+    vid = sql("SELECT max(id) AS id FROM venues")[0]["id"]
+    at = f"/ergebnisse/neu?venue_id={vid}&system=beton&lanes=3"
+    both, data = at + f"&player={bid}&player={eid}", {"played_on": str(TODAY), "kind": "training"}
+    t = one.get(at)
+    assert "Spieler: Bob" in t and "Eva" in t and "Kai" not in t and 'name="s_1"' in t and "<table" not in t                                    # ohne Auswahl wie bisher
+    t = one.get(both)
+    assert "Runden erfassen" in t and t.count('name="s_') == 6 and f'name="s_{eid}_3"' in t and "Runden speichern" in t and "Bahn für Bahn" in t
+    me, mate = f"p{bid}", f"p{eid}"
+    t = one.post(both, **data, **sheets(**{me: [1, 2, 3], mate: [2, 2, ""]}))
+    assert "Eva, Bahn 3: Bitte 1 bis 7" in t and not sql("SELECT * FROM rounds") and 'value="1"' in t                                            # alle oder keine, die Eingaben bleiben
+    assert "2 Runden gespeichert" in one.post(both, **data, **sheets(**{me: [1, 2, 3], mate: [2, 2, 2]}))
+    assert sql("SELECT player_id, strokes, tenant_id FROM rounds ORDER BY player_id") == [{"player_id": bid, "strokes": [1, 2, 3], "tenant_id": 1}, {"player_id": eid, "strokes": [2, 2, 2], "tenant_id": 1}]
+    assert "Bob hat eine Runde für dich erfasst: Bodendorf · Beton · 3 Bahnen, 6 Schläge." in e.get("/inbox/aenderungen") and "für dich erfasst" not in b.get("/inbox/aenderungen")
+    t = one.post(both, **data, **sheets(**{me: [1, 1, 1], mate: [2, 2, 2]}))
+    assert "gleichem Ergebnis von Eva" in t and len(sql("SELECT * FROM rounds")) == 2
+    assert "2 Runden gespeichert" in one.post(both, again="1", **data, **sheets(**{me: [1, 1, 1], mate: [2, 2, 2]}))
+    assert "Runde gespeichert" in one.post(at + f"&player={eid}", **data, **sheets(**{mate: [3, 3, 3]}))                # auch nur für Eva
+    # Turnier: neu angelegt, danach jeder seine nächste freie Runde
+    cup = {"played_on": str(TODAY), "kind": "neu", "tournament_name": "Cup"}
+    one.post(both, **cup, **sheets(**{me: [1, 1, 2], mate: [1, 2, 2]}))
+    tid = sql("SELECT id FROM tournaments")[0]["id"]
+    sql("UPDATE tournaments SET rounds = 2")
+    assert "Für mehrere Spieler erfassen" in one.get(f"/ergebnisse/turniere/{tid}")
+    one.post(f"/ergebnisse/neu?tournament={tid}&player={eid}", played_on=str(TODAY), **sheets(**{mate: [5, 5, 5]}))
+    assert sql("SELECT player_id, tournament_round FROM rounds WHERE tournament_id = %s ORDER BY id", tid) == [{"player_id": p, "tournament_round": n} for p, n in ((bid, 1), (eid, 1), (eid, 2))]
+    assert "schon erfasst für Eva" in one.get(f"/ergebnisse/neu?tournament={tid}&player={bid}&player={eid}") and sql("SELECT rounds FROM tournaments") == [{"rounds": 2}]
+    assert "Runde 2 erfassen" in one.get(f"/ergebnisse/neu?tournament={tid}&player={bid}")                                                        # nur ich: der gewohnte Zettel
+
+
+def test_rounds_for_others_only_in_the_tenant(admin, team, sql):
+    from test_app import group
+    b, bid, e, eid, k, kid = team
+    group(admin, sql, "Alle", [bid, eid, kid], anlagen="Verwalten", ergebnisse="Verwalten")
+    for who in (b, In(b, 1)):
+        who.post("/anlagen/neu", name="Platz")
+    out, inside = [r["id"] for r in sql("SELECT id FROM venues ORDER BY tenant_id NULLS FIRST")]
+    data = {"played_on": str(TODAY), "kind": "training"}
+    at = lambda vid: f"/ergebnisse/neu?venue_id={vid}&system=beton&lanes=1"
+    for who in (b, admin):                                                                     # außerhalb: niemand, auch kein Administrator
+        assert "Spieler:" not in who.get(at(out))
+        who.get(at(out) + f"&player={eid}", 403)
+        who.post(at(out) + f"&player={bid}&player={eid}", 403, **data, **sheets(**{f"p{bid}": [1], f"p{eid}": [1]}))
+    b.post(at(out), **data, s_1="2", player=str(eid), **sheets(**{f"p{eid}": [1]}))              # untergeschobene Felder zählen nicht
+    assert sql("SELECT player_id, strokes FROM rounds") == [{"player_id": bid, "strokes": [2]}]
+    for bad in (kid, 999, "x"):                                                                # kein Mitglied
+        In(b, 1).post(at(inside) + f"&player={bid}&player={bad}", 404, **data, **sheets(**{f"p{bid}": [1], f"p{bad}": [1]}))
+    In(k, 1).post(at(inside) + f"&player={eid}", **data, **sheets(**{f"p{eid}": [1]}))           # Kai gehört nicht dazu
+    sql("UPDATE users SET status = 'locked' WHERE id = %s", eid)
+    In(b, 1).get(at(inside) + f"&player={eid}", 404)
+    assert len(sql("SELECT * FROM rounds")) == 1
