@@ -204,7 +204,7 @@ def test_members_share_everything(team, sql):
     one, two = In(b, 1), In(e, 1)
     fill(one, "Bodendorf")
     e.get("/baelle/", 403)
-    assert "Geteilt</a>" not in two.get("/baelle/") and "<summary>Teilen" not in one.get("/pistenplaene/1")
+    assert "Mit dir Geteilt</a>" not in two.get("/baelle/") and "<summary>Teilen" not in one.get("/pistenplaene/1")
     b.post("/tenant/1/konto/freigaben/plan/1", 404, ident="kai")
     assert "gespeichert" in two.post("/baelle/1/bearbeiten", maker="Neu", name="Von Eva") and "gespeichert" in two.post("/anlagen/1/bearbeiten", name="Bodendorf", place="Bonn")
     assert "gespeichert" in save(two, 1, runs=[run()]) and "dupliziert" in two.post("/pistenplaene/1/duplizieren") and two.b.c.get("/tenant/1/pistenplaene/1/pdf").data[:4] == b"%PDF"

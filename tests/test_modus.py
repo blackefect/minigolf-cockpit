@@ -238,7 +238,7 @@ def test_share_is_read_only(admin, two, sql):
         assert "Bodendorf" not in admin.get(path, 200 if "geteilt" in path else 404), path                      # nur für Eva
     for path in ("/anlagen/", "/pistenplaene/", "/baelle/", "/baelle/?q=", "/ergebnisse/", "/ergebnisse/turniere/", "/ergebnisse/statistik"):       # der eigene Bestand bleibt frei davon
         t = e.get(path)
-        assert "Bodendorf" not in t and "Bob" not in t and ">Geteilt</a>" in t and ">Geteilt</a>" not in b.get(path), path
+        assert "Bodendorf" not in t and "Bob" not in t and ">Mit dir Geteilt</a>" in t and ">Mit dir Geteilt</a>" not in b.get(path), path
     for path, back in (("/anlagen/1", "/anlagen/"), ("/pistenplaene/1", "/pistenplaene/"), ("/baelle/1", "/baelle/"), ("/ergebnisse/1", "/ergebnisse/"), ("/ergebnisse/turniere/1", "/ergebnisse/")):
         assert f'href="{back}?geteilt=1"' in e.get(path), path
     assert "<b>Marke</b>" in e.get("/baelle/?geteilt=1") and "Ball Bodendorf" in e.get("/baelle/?maker=Marke&geteilt=1") and "Boblack" in e.get("/baelle/?q=&geteilt=1")
@@ -343,7 +343,7 @@ def test_share_single_items(admin, two, make, sql):
     b.post("/konto/freigaben/runde/2", ident="eva")
     assert len(sql("SELECT * FROM item_shares")) == 2
     own, t = e.get("/pistenplaene/"), e.get("/pistenplaene/?geteilt=1")
-    assert "Bodendorf" not in own and ">Geteilt</a>" in own and "Erster" in t and "von Bob" in t and "Zweiter" not in t
+    assert "Bodendorf" not in own and ">Mit dir Geteilt</a>" in own and "Erster" in t and "von Bob" in t and "Zweiter" not in t
     t = e.get("/pistenplaene/1")
     assert "<summary>Teilen" not in t and "bearbeiten" not in t and e.c.get(f"/pistenplaene/bild/{iid}").status_code == 200
     assert "Zweiter" not in e.get("/anlagen/1") and "Cup Bodendorf" in e.get("/ergebnisse/?geteilt=1") and "Notiz" not in e.get("/ergebnisse/2")

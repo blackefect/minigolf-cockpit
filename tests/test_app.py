@@ -280,3 +280,16 @@ def test_restart_keeps_everything(admin, browser, sql):
         assert r.status_code == 302
     finally:
         again.extensions["pool"].close()
+
+
+def test_web_app(app, admin):
+    """Ohne Anmeldung und mit dem Namen aus den Einstellungen; alle Zeichen gibt es in der genannten Größe."""
+    import io
+    from PIL import Image
+    r = app.test_client().get("/app.webmanifest")
+    m = r.get_json(force=True)
+    assert r.status_code == 200 and r.mimetype == "application/manifest+json" and (m["name"], m["display"], m["start_url"], m["scope"]) == ("Minigolf-Cockpit", "standalone", "/", "/")
+    for i in [*m["icons"], {"src": "/static/app-180.png", "sizes": "180x180"}]:
+        assert "{}x{}".format(*Image.open(io.BytesIO(app.test_client().get(i["src"]).data)).size) == i["sizes"]
+    t = admin.get("/konto")
+    assert 'rel="manifest" href="/app.webmanifest"' in t and "app-180.png" in t and "Zum Home-Bildschirm" in t and "Ohne HTTPS" in t

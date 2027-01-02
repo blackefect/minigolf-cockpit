@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import psycopg
-from flask import Flask, abort, flash, g, redirect, render_template, request, url_for
+from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app import access, accounts, db, modus, settings
@@ -37,7 +37,7 @@ def create_app():
 
     @app.before_request
     def before():
-        if request.endpoint in ("static", "healthz"):
+        if request.endpoint in ("static", "healthz", "manifest"):
             return None
         if request.method not in ("GET", "HEAD", "OPTIONS") and not same_origin():
             abort(403)
@@ -53,7 +53,7 @@ def create_app():
 
     @app.after_request
     def headers(r):
-        r.headers["Content-Security-Policy"] = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+        r.headers["Content-Security-Policy"] = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; "
                                                 "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
         r.headers["X-Content-Type-Options"] = "nosniff"
         r.headers["Referrer-Policy"] = "same-origin"
@@ -96,6 +96,15 @@ def create_app():
     def healthz():
         db.value("SELECT 1")
         return "ok"
+
+    @app.get("/app.webmanifest")
+    def manifest():
+        """Damit sich das Cockpit auf dem Handy wie eine App ablegen lässt. Ohne Anmeldung: Browser holen die Datei ohne Cookies."""
+        name = settings.all()["app_name"]
+        icons = [{"src": f"/static/app-{size}.png", "sizes": f"{px}x{px}", "type": "image/png", "purpose": purpose} for size, px, purpose in (("192", 192, "any"), ("512", 512, "any"), ("maske", 512, "maskable"))]
+        r = jsonify(id="/", name=name, short_name=name, lang="de", start_url="/", scope="/", display="standalone", background_color="#f7f8f6", theme_color="#f7f8f6", icons=icons)
+        r.mimetype = "application/manifest+json"
+        return r
 
     @app.get("/")
     @access.login_required

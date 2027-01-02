@@ -75,7 +75,7 @@ Die Trennung setzt PostgreSQL mit Row Level Security durch (`015_betriebsmodus.s
 
 - **Zum Shared Mode**: Einträge ohne Besitzer (vor der Migration angelegt oder von gelöschten Konten) ordnet der Administrator vorher zu. Anlagen und Turniere anderer bleiben lesbar, solange eigene Einträge daran hängen; dann ändert sie niemand.
 - **Zurück**: Was im Shared Mode entstanden ist oder geändert wurde, trägt `private` und bleibt beim Besitzer, bis er es unter „Mein Konto“ freigibt.
-- **Freigaben**: Unter „Mein Konto“ gibt jeder seine Einträge je Modul für einzelne Konten zum Lesen frei (Tabelle `shares`, `016_freigaben.sql`). Einzelne Pistenpläne und Runden teilt man auf deren Seite (`item_shares`, `017_einzelfreigaben.sql`). Ändern, Fassungen und neue eigene Einträge daran gibt es dabei nicht; das andere Konto braucht im Modul selbst das Recht „ansehen“. Listen zeigen Geteiltes nur im Reiter „Geteilt“ (`?geteilt=1`, `on_side()` und `_sides.html`).
+- **Freigaben**: Unter „Mein Konto“ gibt jeder seine Einträge je Modul für einzelne Konten zum Lesen frei (Tabelle `shares`, `016_freigaben.sql`). Einzelne Pistenpläne und Runden teilt man auf deren Seite (`item_shares`, `017_einzelfreigaben.sql`). Ändern, Fassungen und neue eigene Einträge daran gibt es dabei nicht; das andere Konto braucht im Modul selbst das Recht „ansehen“. Listen zeigen Geteiltes nur im Reiter „Mit dir Geteilt“ (`?geteilt=1`, `on_side()` und `_sides.html`).
 - Lackierungen ohne Besitzer sind die gemeinsame Auswahl für alle.
 
 ## Tenants
@@ -90,6 +90,10 @@ Ein Tenant ist ein eigener Arbeitsbereich neben dem bisherigen Bestand, zum Beis
 - **Bereinigung**: Hat ein Tenant höchstens ein Mitglied, fragt die App nach 30 Tagen, ob er noch gebraucht wird, und löscht ihn 30 Tage später ohne Antwort. „Behalten“ und jeder Wechsel auf höchstens ein Mitglied beginnen die Frist neu, ein zweites Mitglied hebt sie auf. Ohne Mitglieder wird der Ersteller gefragt; behält er, ist er wieder dabei. Wird der Ersteller entfernt, geht diese Aufgabe an den Admin über, der ihn entfernt hat. Ein Hintergrundprozess prüft stündlich (`tenants.sweep()`, gestartet von `serve()`).
 
 - **Tenant-Verwaltung**: Seite des Tenants, für Admins in der Seitenleiste: Mitglieder, Einladungen, Angaben, Löschen und die **Module**. Ausgeschaltete stehen in `tenants.modules_off`; `can()` verneint sie dort für alle, die Daten bleiben.
+
+## Auf dem Handy als App
+
+`/app.webmanifest` (Name aus den Einstellungen) und die Zeichen `static/app-*.png` (aus `logo.svg`) machen das Cockpit auf dem Startbildschirm zur App ohne Browserleiste; die Anleitung steht unter „Mein Konto“. Android installiert nur über HTTPS, über HTTP legt Chrome bloß ein Lesezeichen an. Es gibt keinen Service Worker, ohne Verbindung geht also nichts.
 
 ## Termine
 

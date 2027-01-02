@@ -170,7 +170,7 @@ def from_other(row):
     return f"von {g.sharers[row['owner_id']]}" if row["owner_id"] in g.sharers else ""
 
 
-# Listen zeigen Geteiltes getrennt vom eigenen Bestand: im Reiter „Geteilt“, in der Adresse ?geteilt=1
+# Listen zeigen Geteiltes getrennt vom eigenen Bestand: im Reiter „Mit dir Geteilt“, in der Adresse ?geteilt=1
 
 def side():
     """Der gewählte Reiter als Teil der Adresse."""
